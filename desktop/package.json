@@ -1,0 +1,65 @@
+{
+  "name": "fenix",
+  "productName": "Fenix",
+  "version": "1.0.0",
+  "description": "Fenix personal assistant",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "local.fenix.assistant",
+    "productName": "Fenix",
+    "icon": "../web/phoenix.ico",
+    "directories": {
+      "output": "dist"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "drgamer47",
+        "repo": "fenix",
+        "releaseType": "release"
+      }
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "settings.html",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist/fenix-backend",
+        "to": "backend"
+      },
+      {
+        "from": "../web/phoenix.ico",
+        "to": "phoenix.ico"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Fenix",
+      "installerIcon": "../web/phoenix.ico",
+      "uninstallerIcon": "../web/phoenix.ico",
+      "artifactName": "Fenix-Setup-${version}.exe"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

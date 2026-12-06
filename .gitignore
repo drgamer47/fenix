@@ -1,0 +1,15 @@
+# Environments and builds
+.venv/
+__pycache__/
+build/
+dist/
+desktop/node_modules/
+desktop/dist/
+
+# Personal: settings, logs, audio, keys
+config.json
+*.log
+*.mp3
+*.wav
+keys.json
+.env

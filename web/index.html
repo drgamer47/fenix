@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FENIX</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<style>
+  :root {
+    /* Phoenix palette: ash-black, ember, flame orange, gold */
+    --bg: #0e0907; --panel: #160f0b; --panel-2: #20150f; --line: #3a251a;
+    --text: #f6ece2; --muted: #b39d8b; --accent: #ff8a3d; --accent-2: #ffc94d; --accent-dim: #6e2a12;
+    --ok: #63d48f; --warn: #ffc94d; --bad: #ff5c5c;
+    --flame: linear-gradient(135deg, #ffc94d 0%, #ff8a3d 45%, #e0362b 100%);
+    --radius: 14px;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; color: var(--text); }
+  html { background: var(--bg); }
+  body {
+    display: grid; grid-template-columns: 1fr 340px; grid-template-rows: auto 1fr; height: 100vh;
+    background: radial-gradient(900px 420px at 40% 115%, rgba(255, 96, 32, .14), transparent 70%), var(--bg);
+  }
+
+  header {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 14px;
+    padding: 12px 22px; background: var(--panel); position: relative;
+  }
+  header::after {  /* thin glowing ember line under the header */
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 138, 61, .7), rgba(255, 201, 77, .5), transparent);
+  }
+  .orb { width: 40px; height: 40px; flex: none; overflow: visible; filter: drop-shadow(0 0 7px rgba(255, 120, 40, .55)); }
+  .orb.thinking { animation: flicker .8s ease-in-out infinite; transform-origin: 50% 90%; }
+  @keyframes flicker {
+    0%, 100% { filter: drop-shadow(0 0 7px rgba(255, 120, 40, .55)); transform: scale(1); }
+    35% { filter: drop-shadow(0 0 16px rgba(255, 150, 50, .95)); transform: scale(1.05, 1.1); }
+    65% { filter: drop-shadow(0 0 11px rgba(255, 90, 30, .8)); transform: scale(.98, 1.04); }
+  }
+  header h1 {
+    font-size: 19px; letter-spacing: .34em; margin: 0; font-weight: 700;
+    background: var(--flame); -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  button {
+    font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 14px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent-dim); }
+  button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  main { display: flex; flex-direction: column; min-height: 0; }
+  #log { flex: 1; overflow-y: auto; padding: 26px 8% 10px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { max-width: 760px; line-height: 1.55; font-size: 15px; }
+  .msg.user {
+    align-self: flex-end; padding: 10px 15px; white-space: pre-wrap;
+    background: linear-gradient(135deg, #7c3014, #561c0c); border: 1px solid rgba(255, 138, 61, .28);
+    border-radius: var(--radius) var(--radius) 4px var(--radius);
+  }
+  .msg.fenix { align-self: flex-start; }
+  .msg.fenix p { margin: 0 0 10px; } .msg.fenix p:last-child { margin-bottom: 0; }
+  .msg.fenix ul, .msg.fenix ol { margin: 4px 0 10px; padding-left: 22px; }
+  .msg.fenix code { background: var(--panel-2); padding: 1px 6px; border-radius: 6px; font-size: 13.5px; }
+  .msg.fenix pre { background: var(--panel-2); padding: 12px; border-radius: 10px; overflow-x: auto; }
+  .msg.fenix pre code { background: none; padding: 0; }
+  .msg.fenix a { color: var(--accent); }
+  .msg.error { align-self: flex-start; color: var(--bad); border-left: 3px solid var(--bad); padding-left: 12px; }
+
+  .tool {
+    align-self: flex-start; font-size: 13px; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--panel);
+  }
+  .tool.declined { text-decoration: line-through; }
+  .typing { align-self: flex-start; color: var(--muted); font-size: 14px; }
+
+  .approval {
+    align-self: flex-start; max-width: 760px; width: 100%; background: var(--panel);
+    border: 1px solid var(--warn); border-radius: var(--radius); padding: 14px 16px;
+  }
+  .approval h3 { margin: 0 0 8px; font-size: 14px; color: var(--warn); font-weight: 600; }
+  .approval pre {
+    margin: 0 0 12px; background: var(--bg); padding: 10px; border-radius: 8px;
+    max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 13px;
+  }
+  .approval .row { display: flex; gap: 10px; }
+  .approval .allow { border-color: var(--ok); color: var(--ok); }
+  .approval .deny { border-color: var(--bad); color: var(--bad); }
+  .approval.done { opacity: .6; } .approval.done .row { display: none; }
+
+  .empty { margin: auto; text-align: center; color: var(--muted); position: relative; }
+  .empty .orb { width: 110px; height: 110px; margin: 0 auto 16px; display: block; animation: breathe 3.2s ease-in-out infinite; transform-origin: 50% 90%; }
+  .empty .greet { font-size: 17px; color: var(--text); }
+  @keyframes breathe {
+    50% { filter: drop-shadow(0 0 18px rgba(255, 130, 40, .8)); transform: scale(1.03, 1.06); }
+  }
+  /* embers drifting up behind the emblem */
+  .embers { position: absolute; left: 50%; top: 70px; width: 260px; height: 0; transform: translateX(-50%); pointer-events: none; }
+  .embers span {
+    position: absolute; bottom: 0; width: 4px; height: 4px; border-radius: 50%;
+    background: radial-gradient(circle, #ffe7a0, #ff8a3d 60%, transparent 70%);
+    box-shadow: 0 0 6px 1px rgba(255, 140, 50, .7); opacity: 0;
+    animation: rise linear infinite;
+  }
+  @keyframes rise {
+    0% { transform: translate(0, 40px) scale(1); opacity: 0; }
+    15% { opacity: .95; }
+    100% { transform: translate(var(--drift), -150px) scale(.3); opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .embers, .empty .orb, .orb.thinking { animation: none !important; }
+    .embers { display: none; }
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; max-width: 620px; }
+  .chips button { font-size: 13.5px; border-radius: 999px; }
+
+  form { display: flex; gap: 10px; padding: 14px 8% 22px; }
+  textarea {
+    flex: 1; resize: none; font: inherit; font-size: 15px; color: var(--text); background: var(--panel);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 15px; max-height: 180px;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  textarea:focus, textarea:focus-visible { outline: none; border-color: rgba(255, 138, 61, .7); box-shadow: 0 0 0 3px rgba(255, 120, 40, .14); }
+  textarea::placeholder { color: #7d6656; }
+  form button { background: var(--flame); color: #2a0c00; border: none; font-weight: 700; padding: 0 20px; }
+  form button:hover:not(:disabled) { filter: brightness(1.08); box-shadow: 0 0 14px rgba(255, 120, 40, .35); }
+  form button:disabled { opacity: .45; cursor: default; }
+  form button.stop { background: var(--panel-2); color: var(--bad); border: 1px solid var(--bad); }
+  form #mic {
+    background: var(--panel); color: var(--accent); border: 1px solid var(--line);
+    width: 48px; padding: 0; display: grid; place-items: center; border-radius: var(--radius);
+  }
+  form #mic.rec { color: #fff; background: var(--bad); border-color: var(--bad); animation: recpulse 1s ease-in-out infinite; }
+  form #mic.wait { opacity: .6; }
+  @keyframes recpulse { 50% { box-shadow: 0 0 0 6px rgba(255, 107, 107, .25); } }
+  .card label { display: block; color: var(--muted); font-size: 12px; margin: 8px 0 4px; }
+  .card label:first-child { margin-top: 0; }
+  .card select {
+    width: 100%; font: inherit; font-size: 13px; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+  }
+  .card .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 18px; }
+  aside h2 {
+    font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: #d9935f;
+    margin: 0 0 8px; font-weight: 600;
+  }
+  .card {
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+    margin-bottom: 16px; font-size: 13.5px; line-height: 1.5;
+  }
+  .card .big { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  .card .line { color: var(--muted); }
+  .plane { padding: 6px 0; border-top: 1px solid var(--line); }
+  .plane:first-of-type { border-top: none; }
+  .plane b { color: var(--text); }
+  aside .updated { color: var(--muted); font-size: 12px; }
+
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+<!-- Phoenix emblem: a rising flame with swept wings. Drawn once, reused with <use>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="fire" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe08a"/><stop offset=".45" stop-color="#ff8a3d"/><stop offset="1" stop-color="#d42a26"/>
+    </linearGradient>
+    <linearGradient id="wingfire" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffc94d"/><stop offset=".55" stop-color="#f2632c"/><stop offset="1" stop-color="#9e1c1c"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffbe8"/><stop offset="1" stop-color="#ffcf5c"/>
+    </linearGradient>
+    <symbol id="emblem" viewBox="0 0 64 64">
+      <!-- wings -->
+      <path fill="url(#wingfire)" d="M27 39C17 38 8 30 3 13c5 6 9 8 14 9-4-4-6-9-6-15 6 9 11 15 17 21Z"/>
+      <path fill="url(#wingfire)" d="M37 39c10-1 19-9 24-26-5 6-9 8-14 9 4-4 6-9 6-15-6 9-11 15-17 21Z"/>
+      <!-- tail flames -->
+      <path fill="url(#wingfire)" d="M30 52c-2 4-6 8-11 10 4-4 5-8 6-12Zm4 0c2 4 6 8 11 10-4-4-5-8-6-12Z"/>
+      <!-- body flame -->
+      <path fill="url(#fire)" d="M32 4c7 10 12 19 11 31-1 10-5 17-11 23-6-6-10-13-11-23-1-12 4-21 11-31Z"/>
+      <!-- bright core -->
+      <path fill="url(#core)" d="M32 22c3 6 6 11 5 18-1 6-3 9-5 12-2-3-4-6-5-12-1-7 2-12 5-18Z"/>
+    </symbol>
+  </defs>
+</svg>
+<header>
+  <svg class="orb" id="orb" aria-hidden="true"><use href="#emblem"/></svg>
+  <div>
+    <h1>FENIX</h1>
+    <div class="sub" id="state">Online</div>
+  </div>
+  <div class="spacer"></div>
+  <button id="newchat" title="Start a new conversation">New chat</button>
+</header>
+
+<main>
+  <div id="log" aria-live="polite">
+    <div class="empty" id="empty">
+      <div class="embers" id="embers"></div>
+      <svg class="orb" aria-hidden="true"><use href="#emblem"/></svg>
+      <div class="greet">Good evening. How can I help?</div>
+      <div class="chips">
+        <button>What's the weather this week?</button>
+        <button>What planes are overhead?</button>
+        <button>What's departing KIND in the next hour?</button>
+        <button>How much disk space do I have?</button>
+        <button>What's in my Downloads folder?</button>
+      </div>
+    </div>
+  </div>
+  <form id="form">
+    <button id="mic" type="button" title="Talk to Fenix (Ctrl+Space)" aria-label="Talk to Fenix">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+    </button>
+    <textarea id="input" rows="1" placeholder="Ask Fenix anything, or press Ctrl+Space to talk..." autofocus></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+</main>
+
+<aside>
+  <h2>Location</h2>
+  <div class="card" id="loc"><span class="line">Locating...</span></div>
+  <h2>Weather</h2>
+  <div class="card" id="wx"><span class="line">Loading...</span></div>
+  <h2>Overhead (20 mi)</h2>
+  <div class="card" id="planes"><span class="line">Scanning...</span></div>
+  <div class="updated" id="updated"></div>
+</aside>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const log = $("log"), input = $("input"), send = $("send"), orb = $("orb"), stateEl = $("state");
+let busy = false, typingEl = null;
+
+const LABELS = {
+  get_location: "Checking location", get_weather: "Checking the weather", flights_nearby: "Scanning the sky",
+  track_flight: "Tracking flight", airport_activity: "Watching the airport", airport_schedule: "Reading the departure board",
+  system_info: "Checking the system", list_directory: "Looking in a folder", read_file: "Reading a file",
+  search_files: "Searching files", open_item: "Opening", write_file: "Writing a file", run_command: "Running a command",
+  web_search: "Searching the web", web_fetch: "Reading a web page", code_execution: "Processing results",
+};
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "Content-Type": "application/json", "X-Fenix-Token": TOKEN },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  checkRestarted(res);
+  return res.json();
+}
+
+// If Fenix restarted (e.g. after an update), this window's password is stale: reload to reconnect.
+function checkRestarted(res) {
+  if (res.status === 403 && !sessionStorage.getItem("reloaded")) {
+    sessionStorage.setItem("reloaded", "1");
+    location.reload();
+  }
+}
+setTimeout(() => sessionStorage.removeItem("reloaded"), 10000);
+
+// --- tiny, safe markdown (escape first, then format) ---
+function esc(s) { return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function inline(s) {
+  return s
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+}
+function markdown(text) {
+  const parts = esc(text).split(/```(?:\w+)?\n?([\s\S]*?)```/g);
+  let html = "";
+  parts.forEach((part, i) => {
+    if (i % 2) { html += `<pre><code>${part}</code></pre>`; return; }
+    let list = null;
+    for (const block of part.split(/\n{2,}/)) {
+      const lines = block.split("\n").filter(l => l.trim());
+      if (!lines.length) continue;
+      if (lines.every(l => /^\s*([-*•]|\d+\.)\s+/.test(l))) {
+        const tag = /^\s*\d+\./.test(lines[0]) ? "ol" : "ul";
+        html += `<${tag}>` + lines.map(l => `<li>${inline(l.replace(/^\s*([-*•]|\d+\.)\s+/, ""))}</li>`).join("") + `</${tag}>`;
+      } else if (/^#{1,4}\s/.test(lines[0]) && lines.length === 1) {
+        html += `<p><strong>${inline(lines[0].replace(/^#+\s/, ""))}</strong></p>`;
+      } else {
+        html += `<p>${lines.map(inline).join("<br>")}</p>`;
+      }
+    }
+  });
+  return html;
+}
+
+function add(el) {
+  $("empty")?.remove();
+  if (typingEl && el !== typingEl) log.insertBefore(el, typingEl); else log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
+}
+function div(cls, html) { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; return d; }
+
+function setBusy(b) {
+  busy = b; orb.classList.toggle("thinking", b);
+  send.disabled = false; send.textContent = b ? "Stop" : "Send"; send.classList.toggle("stop", b);
+  stateEl.textContent = b ? "Working..." : "Online";
+  if (b && !typingEl) { typingEl = div("typing", "Thinking..."); add(typingEl); }
+  if (!b && typingEl) { typingEl.remove(); typingEl = null; }
+}
+
+function describe(args) {
+  const vals = Object.values(args || {}).filter(v => v !== "" && v !== null && typeof v !== "object");
+  const s = vals.join(", ");
+  return s.length > 70 ? s.slice(0, 70) + "..." : s;
+}
+
+function onEvent(ev) {
+  if (ev.type === "tool") {
+    const label = LABELS[ev.name] || ev.name;
+    const detail = describe(ev.name === "code_execution" ? {} : ev.args);
+    add(div("tool" + (ev.declined ? " declined" : ""), esc(label + (detail ? ": " + detail : ""))));
+  } else if (ev.type === "approval") {
+    const box = div("approval", "");
+    const details = Object.entries(ev.args).map(([k, v]) => `${k}: ${v}`).join("\n");
+    const action = { run_command: "run a command", write_file: "write a file", open_item: "open something" }[ev.name] || `use ${ev.name}`;
+    box.innerHTML = `<h3>Fenix wants to ${esc(action)}</h3>
+      <pre>${esc(details)}</pre>
+      <div class="row"><button class="allow">Allow</button><button class="deny">Deny</button></div>`;
+    const answer = async (allow) => {
+      box.classList.add("done");
+      box.querySelector("h3").textContent += allow ? " (allowed)" : " (denied)";
+      await api("/api/approve", { id: ev.id, allow });
+    };
+    box.querySelector(".allow").onclick = () => answer(true);
+    box.querySelector(".deny").onclick = () => answer(false);
+    add(box);
+    box.querySelector(".deny").focus();
+  } else if (ev.type === "reply") {
+    add(div("msg fenix", markdown(ev.text || "(no reply)")));
+    speak(ev.text || "");
+  } else if (ev.type === "error") {
+    add(div("msg error", esc(ev.text)));
+  } else if (ev.type === "done") {
+    setBusy(false); input.focus();
+  }
+}
+
+async function ask(text, fromVoice = false) {
+  text = text.trim();
+  if (!text || busy) return;
+  lastWasVoice = fromVoice;
+  stopSpeaking();
+  add(div("msg user", esc(text)));
+  input.value = ""; autosize();
+  setBusy(true);
+  const r = await api("/api/chat", { text }).catch(() => ({ ok: false }));
+  if (!r.ok) {
+    onEvent({ type: "error", text: r.error === "busy"
+      ? "Fenix is still finishing the previous request. Press Stop, or wait a moment and try again."
+      : "Fenix isn't responding. Close this window and reopen Fenix." });
+    setBusy(false);
+  }
+}
+
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; }
+input.addEventListener("input", autosize);
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input.value); }
+});
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (busy) { stop(); } else { ask(input.value); }
+});
+async function stop() {
+  send.disabled = true; send.textContent = "Stopping...";
+  if (typingEl) typingEl.textContent = "Stopping after the current step...";
+  await api("/api/stop", {}).catch(() => {});
+}
+document.querySelectorAll(".chips button").forEach(b => b.onclick = () => ask(b.textContent));
+$("newchat").onclick = async () => {
+  if (busy) return;
+  await api("/api/reset", {});
+  log.innerHTML = ""; add(div("msg fenix", "<p>Fresh start. What can I do for you?</p>"));
+};
+
+// Greeting by time of day
+const h = new Date().getHours();
+const greet = document.querySelector("#empty .greet");
+
+// Embers drifting up from the phoenix on the welcome screen
+const embers = $("embers");
+if (embers) for (let i = 0; i < 16; i++) {
+  const e = document.createElement("span");
+  e.style.left = (20 + Math.random() * 60) + "%";
+  e.style.setProperty("--drift", (Math.random() * 60 - 30).toFixed(0) + "px");
+  e.style.animationDuration = (2.6 + Math.random() * 2.4).toFixed(2) + "s";
+  e.style.animationDelay = (-Math.random() * 5).toFixed(2) + "s";
+  const s = (2 + Math.random() * 3).toFixed(1) + "px"; e.style.width = s; e.style.height = s;
+  embers.appendChild(e);
+}
+if (greet) greet.textContent = (h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening") + ". How can I help?";
+
+// Live events from the server
+const events = new EventSource("/api/events?token=" + encodeURIComponent(TOKEN));
+events.onmessage = (m) => onEvent(JSON.parse(m.data));
+events.onerror = () => {  // after a restart the old token is refused; check and reload if so
+  fetch("/api/status", { headers: { "X-Fenix-Token": TOKEN } }).then(checkRestarted).catch(() => {});
+};
+setInterval(() => api("/api/ping", {}).catch(() => {}), 10000);
+
+// ================= VOICE =================
+const mic = $("mic");
+let rec = null;            // active recording
+let lastWasVoice = false;  // did the current request come from speech?
+
+// Captures raw microphone samples at 16 kHz in a background audio thread.
+const WORKLET = `class Capture extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+}
+registerProcessor("capture", Capture);`;
+
+async function startRecording() {
+  if (rec || busy) return;
+  stopSpeaking();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    add(div("msg error", esc("Microphone unavailable: " + e.message + ". Check that a mic is connected and allowed for Fenix.")));
+    return;
+  }
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" })));
+  const source = ctx.createMediaStreamSource(stream);
+  const node = new AudioWorkletNode(ctx, "capture");
+  const sink = ctx.createGain(); sink.gain.value = 0;  // keeps the graph running without playing the mic back
+  source.connect(node); node.connect(sink); sink.connect(ctx.destination);
+
+  const started = performance.now();
+  rec = { ctx, stream, chunks: [], heard: false, lastLoud: started, started };
+  node.port.onmessage = (e) => {
+    if (!rec) return;
+    const buf = e.data; rec.chunks.push(buf);
+    let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    const now = performance.now();
+    if (Math.sqrt(sum / buf.length) > 0.015) { rec.heard = true; rec.lastLoud = now; }
+    // Auto-stop: 1.3 s of quiet after speaking, nothing said for 8 s, or 30 s total.
+    if ((rec.heard && now - rec.lastLoud > 1300) || (!rec.heard && now - started > 8000) || now - started > 30000) stopRecording();
+  };
+  mic.classList.add("rec"); mic.title = "Stop listening";
+  input.placeholder = "Listening... (stops when you pause)";
+}
+
+async function stopRecording() {
+  if (!rec) return;
+  const r = rec; rec = null;
+  r.stream.getTracks().forEach(t => t.stop());
+  r.ctx.close();
+  mic.classList.remove("rec"); mic.title = "Talk to Fenix (Ctrl+Space)";
+  input.placeholder = "Ask Fenix anything, or press Ctrl+Space to talk...";
+  if (!r.heard) { add(div("tool", "Didn't hear anything")); return; }
+
+  // float samples -> 16-bit PCM
+  const total = r.chunks.reduce((n, c) => n + c.length, 0);
+  const pcm = new Int16Array(total); let o = 0;
+  for (const c of r.chunks) for (let i = 0; i < c.length; i++) pcm[o++] = Math.max(-1, Math.min(1, c[i])) * 0x7fff;
+
+  mic.classList.add("wait"); input.placeholder = "Transcribing...";
+  try {
+    const res = await fetch("/api/transcribe", {
+      method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Fenix-Token": TOKEN }, body: pcm.buffer });
+    checkRestarted(res);
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error);
+    if (!j.text) { add(div("tool", "Didn't catch that, try again")); return; }
+    lastWasVoice = true;
+    ask(j.text, true);
+  } catch (e) {
+    const msg = /fetch/i.test(String(e.message)) ? "Lost connection to Fenix. Close this window and reopen Fenix." : String(e.message || e);
+    add(div("msg error", esc(msg)));
+  } finally {
+    mic.classList.remove("wait"); input.placeholder = "Ask Fenix anything, or press Ctrl+Space to talk...";
+  }
+}
+
+mic.onclick = () => (rec ? stopRecording() : startRecording());
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.code === "Space") { e.preventDefault(); rec ? stopRecording() : startRecording(); }
+  if (e.key === "Escape") stopSpeaking();
+});
+
+// --- speaking replies: always, in Microsoft's "Ryan Online (Natural)" British voice ---
+function fenixVoice() {
+  const voices = speechSynthesis.getVoices();
+  return voices.find(v => /Ryan Online \(Natural\)/i.test(v.name))
+    || voices.find(v => /Ryan/i.test(v.name) && v.lang === "en-GB")  // fallbacks if Ryan is ever unavailable
+    || voices.find(v => /Natural/i.test(v.name) && v.lang.startsWith("en"))
+    || voices.find(v => v.lang.startsWith("en"));
+}
+speechSynthesis.onvoiceschanged = () => {};  // makes Edge load its voice list early
+
+function speakable(md) {
+  return md.replace(/```[\s\S]*?```/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "the link")
+    .replace(/^\s*([-*•]|\d+\.)\s+/gm, "")
+    .replace(/[*_`#>|]/g, "")
+    .replace(/°F/g, " degrees").replace(/°C/g, " degrees Celsius").replace(/°/g, " degrees");
+}
+// Fenix speaks with the backend's Ryan neural voice (works in the desktop app and Edge alike).
+let speechAudio = null, speechToken = 0;
+async function speak(text) {
+  stopSpeaking();
+  const clean = speakable(text).trim();
+  if (!clean) return;
+  const mine = ++speechToken;
+  try {
+    const res = await fetch("/api/tts", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Fenix-Token": TOKEN },
+      body: JSON.stringify({ text: clean }) });
+    if (!res.ok) throw new Error("tts " + res.status);
+    const url = URL.createObjectURL(await res.blob());
+    if (mine !== speechToken) return;  // something newer started, or speech was stopped
+    speechAudio = new Audio(url);
+    speechAudio.onended = () => URL.revokeObjectURL(url);
+    await speechAudio.play();
+  } catch (e) {
+    if (mine === speechToken) speakLocally(clean);  // offline or service problem: use a built-in voice
+  }
+}
+function speakLocally(text) {
+  speechSynthesis.cancel();
+  const voice = fenixVoice();
+  // Speak sentence by sentence: long single utterances can get cut off.
+  for (const part of speakable(text).split(/(?<=[.!?])\s+|\n+/)) {
+    if (!part.trim()) continue;
+    const u = new SpeechSynthesisUtterance(part.trim());
+    if (voice) u.voice = voice;
+    u.rate = 1.05;
+    speechSynthesis.speak(u);
+  }
+}
+function stopSpeaking() {
+  speechToken++;
+  if (speechAudio) { speechAudio.pause(); speechAudio = null; }
+  speechSynthesis.cancel();
+}
+// Used by the desktop app's global hotkey
+window.fenixToggleMic = () => (rec ? stopRecording() : startRecording());
+
+// --- side panel: weather + planes (no Claude usage) ---
+function lines(text) { return (text || "").split("\n").filter(Boolean); }
+async function refreshStatus() {
+  try {
+    const s = await api("/api/status");
+    $("loc").innerHTML = `<div class="big">${esc(s.location.split(" (")[0])}</div><div class="line">${esc(s.location.includes("(") ? "(" + s.location.split(" (").slice(1).join(" (") : "")}</div>`;
+    const wx = lines(s.weather);
+    $("wx").innerHTML = wx.length > 1
+      ? `<div class="big">${esc(wx[1].replace(/^Now:\s*/, ""))}</div>` + wx.slice(2).map(l => `<div class="line">${esc(l)}</div>`).join("")
+      : `<div class="line">${esc(s.weather)}</div>`;
+    const pl = lines(s.planes);
+    $("planes").innerHTML = pl.length > 1
+      ? `<div class="line">${esc(pl[0])}</div>` + pl.slice(1).map(l => {
+          const [cs, ...rest] = l.split(" | ");
+          return `<div class="plane"><b>${esc(cs)}</b><br><span class="line">${esc(rest.join(" · "))}</span></div>`;
+        }).join("")
+      : `<div class="line">${esc(s.planes)}</div>`;
+    $("updated").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  } catch (e) { $("updated").textContent = "Status unavailable"; }
+}
+refreshStatus();
+setInterval(refreshStatus, 120000);
+</script>
+</body>
+</html>

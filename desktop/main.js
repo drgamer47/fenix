@@ -88,8 +88,10 @@ async function restartBackend() {
 
 // ---------- windows ----------
 function createWindow() {
+  // Full screen with no title bar (so no minimize/close buttons). Alt+F4 hides Fenix to the tray;
+  // Alt+Tab or the Windows key switches away; Ctrl+Alt+Space or the tray icon brings it back.
   win = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 720, minHeight: 520,
+    fullscreen: true, frame: false, minimizable: false, maximizable: false,
     title: "Fenix", icon: ICON, backgroundColor: "#0e0907", autoHideMenuBar: true, show: false,
     webPreferences: { backgroundThrottling: false, contextIsolation: true },
   });
@@ -120,7 +122,7 @@ function setupUpdates() {
     updateReady = info.version; updateStatus = ""; updateTray();
     if (!installUpdateIfIdle() && Notification.isSupported()) {
       new Notification({ title: "Fenix update ready", icon: ICON,
-        body: `Version ${info.version} will install when you close the Fenix window (or choose "Restart to update" in the tray).` }).show();
+        body: `Version ${info.version} installs when Fenix is hidden (Alt+F4) or idle for 10 minutes, or choose "Restart to update" in the tray.` }).show();
     }
   });
   checkForUpdates();
@@ -133,9 +135,16 @@ function checkForUpdates() {
   autoUpdater.checkForUpdates().catch(() => {});
 }
 
-// Install now if Fenix isn't on screen (so it never restarts mid-conversation). Returns true if installing.
+// Install now if Fenix isn't in use: hidden, or not the active window for 10 minutes
+// (so it never restarts mid-conversation). Returns true if installing.
+let lastUsed = Date.now();
+app.on("browser-window-blur", () => (lastUsed = Date.now()));
+app.on("browser-window-focus", () => (lastUsed = Date.now()));
+setInterval(() => installUpdateIfIdle(), 60 * 1000);
 function installUpdateIfIdle() {
-  if (!updateReady || (win && win.isVisible())) return false;
+  if (!updateReady) return false;
+  const inUse = win && win.isVisible() && (win.isFocused() || Date.now() - lastUsed < 10 * 60 * 1000);
+  if (inUse) return false;
   installUpdate();
   return true;
 }
@@ -150,7 +159,9 @@ function installUpdate() {
 function showWindow() {
   if (!win) return;
   if (win.isMinimized()) win.restore();
-  win.show(); win.focus();
+  win.show();
+  if (!win.isFullScreen()) win.setFullScreen(true);
+  win.focus();
 }
 
 function openSettings() {

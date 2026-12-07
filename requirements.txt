@@ -1,3 +1,9 @@
 anthropic
 mcp
 faster-whisper
+edge-tts
+pycaw
+winrt-runtime
+winrt-Windows.Foundation
+winrt-Windows.Media.Control
+pyinstaller

@@ -1,5 +1,5 @@
 """All Fenix tools in one place: the function, its JSON schema, and whether it needs approval."""
-from . import computer, flights, location, schedules, weather
+from . import computer, flights, location, media, memory, reminders, schedules, watches, weather
 
 
 def _is_website(target: str) -> bool:
@@ -46,8 +46,49 @@ TOOLS = {
                                   "minutes_back": {**INT, "description": "Also include flights from this many minutes ago"}},
                                  ["airport"]), False),
     "track_flight": (flights.track_flight,
-                     "Find where a specific flight is right now by ICAO callsign (e.g. UAL123) or registration.",
+                     "Find where a specific flight is right now by ICAO callsign (e.g. UAL123) or registration, "
+                     "with its route and scheduled/estimated landing time.",
                      _schema({"callsign": STR}, ["callsign"]), False),
+    "watch_flight": (watches.watch_flight,
+                     "Watch a flight in the background and announce out loud when it lands, takes off, or passes "
+                     "near the user. Use for 'tell me when <flight> lands'.",
+                     _schema({"callsign": {**STR, "description": "ICAO callsign, e.g. AAL2356"},
+                              "event": {"type": "string", "enum": ["lands", "departs", "overhead"]}},
+                             ["callsign", "event"]), False),
+    "watch_sky": (watches.watch_sky,
+                  "Keep watching the sky near the user and announce matching aircraft as they pass, until cancelled. "
+                  "Use for 'tell me if anything interesting / a 747 / military / something low flies over'.",
+                  _schema({"aircraft_types": {"type": "array", "items": STR,
+                                              "description": "ICAO type codes like B744, C17; empty = anything interesting"},
+                           "military": {**BOOL, "description": "Announce military aircraft"},
+                           "max_altitude_ft": {**INT, "description": "Only below this altitude; 0 = any"},
+                           "radius_miles": {**NUM, "description": "Watch radius, default 15"}}), False),
+    "list_watches": (watches.list_watches, "List active flight and sky watches.", _schema({}), False),
+    "cancel_watch": (watches.cancel_watch, "Stop a flight or sky watch.",
+                     _schema({"text": {**STR, "description": "Callsign, 'sky', or 'all'"}}, ["text"]), False),
+    "remember": (memory.remember,
+                 "Save a lasting fact about the user to long-term memory (kept across chats and restarts).",
+                 _schema({"fact": {**STR, "description": "One self-contained fact, e.g. 'Home airport is KIND'"}},
+                         ["fact"]), False),
+    "forget": (memory.forget, "Remove a fact from long-term memory.",
+               _schema({"text": {**STR, "description": "Words from the fact to forget"}}, ["text"]), False),
+    "set_reminder": (reminders.set_reminder,
+                     "Set a reminder or timer that Fenix announces out loud at the given local time.",
+                     _schema({"message": {**STR, "description": "What to remind about"},
+                              "at_local_time": {**STR, "description": "Local time 'YYYY-MM-DD HH:MM'; compute from the current local time"},
+                              "repeat": {"type": "string", "enum": ["none", "daily"]}},
+                             ["message", "at_local_time"]), False),
+    "list_reminders": (reminders.list_reminders, "List upcoming reminders and timers.", _schema({}), False),
+    "cancel_reminder": (reminders.cancel_reminder, "Cancel a reminder.",
+                        _schema({"text": {**STR, "description": "Words from the reminder, or 'all'"}}, ["text"]), False),
+    "media": (media.media,
+              "Control playback in whatever app is playing music/video (Spotify, YouTube...) and nudge the volume.",
+              _schema({"action": {"type": "string", "enum": ["play_pause", "next", "previous", "stop", "mute",
+                                                             "volume_up", "volume_down"]}}, ["action"]), False),
+    "set_volume": (media.set_volume, "Set the PC's master volume to a percentage.",
+                   _schema({"percent": {**INT, "description": "0-100"}}, ["percent"]), False),
+    "now_playing": (media.now_playing, "What music/video is playing now, and the current volume.", _schema({}), False),
+    "lock_pc": (media.lock_pc, "Lock the PC (Windows sign-in screen).", _schema({}), False),
     "system_info": (computer.system_info, "Local time, OS, uptime and free disk space.", _schema({}), False),
     "list_directory": (computer.list_directory, "List files and folders in a directory. Supports ~.",
                        _schema({"path": STR}), False),
@@ -66,9 +107,17 @@ TOOLS = {
 }
 
 
+# Tools whose inputs are guaranteed to match their schema exactly. The API allows at most 20 strict tools,
+# so this is reserved for tools that act on the PC or take structured input; simple lookups don't need it.
+STRICT = {"run_command", "write_file", "open_item", "set_reminder", "cancel_reminder", "watch_flight", "watch_sky",
+          "cancel_watch", "remember", "forget", "media", "set_volume", "track_flight", "airport_schedule",
+          "airport_activity", "get_weather", "flights_nearby"}
+assert len(STRICT) <= 20, "the Claude API allows at most 20 strict tools"
+
+
 def tool_definitions() -> list[dict]:
     """Tool definitions in the Claude API format."""
-    return [{"name": name, "description": desc, "input_schema": schema, "strict": True}
+    return [{"name": name, "description": desc, "input_schema": schema, "strict": name in STRICT}
             for name, (_, desc, schema, _) in TOOLS.items()]
 
 

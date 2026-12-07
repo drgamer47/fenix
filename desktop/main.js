@@ -93,7 +93,8 @@ function createWindow() {
   win = new BrowserWindow({
     fullscreen: true, frame: false, minimizable: false, maximizable: false,
     title: "Fenix", icon: ICON, backgroundColor: "#0e0907", autoHideMenuBar: true, show: false,
-    webPreferences: { backgroundThrottling: false, contextIsolation: true },
+    // backgroundThrottling off keeps the "Fenix"/"Captain" listener running while the window is hidden
+    webPreferences: { backgroundThrottling: false, contextIsolation: true, preload: path.join(__dirname, "main-preload.js") },
   });
   win.loadURL(URL);
   win.once("ready-to-show", () => win.show());
@@ -197,6 +198,7 @@ ipcMain.handle("settings:save", async (_e, form) => {
   return true;
 });
 ipcMain.handle("settings:openData", () => shell.openPath(DATA_DIR));
+ipcMain.on("window:show", (e) => { if (win && e.sender === win.webContents) showWindow(); });
 
 // ---------- tray ----------
 function updateTray() {

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FENIX</title>
 <link rel="icon" type="image/png" href="/icon.png">
+<link rel="stylesheet" href="/leaflet/leaflet.css">
+<script src="/leaflet/leaflet.js"></script>
 <style>
   :root {
     /* Phoenix palette: ash-black, ember, flame orange, gold */
@@ -44,6 +46,14 @@
   }
   header .sub { color: var(--muted); font-size: 13px; }
   header .spacer { flex: 1; }
+  #listen { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  #listen .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+  #listen.on { color: var(--text); border-color: var(--accent-dim); }
+  #listen.on .dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: breathe-dot 2.4s ease-in-out infinite; }
+  #listen.on.hearing .dot { background: var(--accent-2); box-shadow: 0 0 12px var(--accent-2); animation: none; }
+  #listen.paused .dot { background: var(--muted); box-shadow: none; animation: none; }
+  @keyframes breathe-dot { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { #listen.on .dot { animation: none; } }
   button {
     font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
     border-radius: 10px; padding: 8px 14px; cursor: pointer;
@@ -158,6 +168,46 @@
   .plane b { color: var(--text); }
   aside .updated { color: var(--muted); font-size: 12px; }
 
+  /* Announcements: reminders and flight alerts Fenix speaks on its own */
+  .announce {
+    align-self: flex-start; max-width: 760px; padding: 10px 14px; font-size: 15px; line-height: 1.5;
+    background: linear-gradient(135deg, rgba(255, 138, 61, .16), rgba(255, 201, 77, .07));
+    border: 1px solid rgba(255, 138, 61, .45); border-radius: var(--radius);
+  }
+  .announce .badge {
+    display: inline-block; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700;
+    color: #2a0c00; background: var(--flame); border-radius: 999px; padding: 1px 8px; margin-right: 8px;
+  }
+
+  /* Live radar map */
+  .radar-head { display: flex; align-items: center; justify-content: space-between; }
+  .radar-head button { font-size: 12px; padding: 2px 10px; margin-bottom: 8px; }
+  #radar { height: 260px; border-radius: 12px; border: 1px solid var(--line); margin-bottom: 6px; background: #0b0b0d; }
+  #radar.expanded {  /* !important: Leaflet sets position: relative on the map element itself */
+    position: fixed !important; z-index: 1000; top: 76px; left: 20px; right: 360px; bottom: 20px; height: auto;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, .6);
+  }
+  #radarClose { display: none; position: fixed; z-index: 1001; top: 86px; right: 372px; }
+  #radar.expanded + #radarClose { display: block; }
+  .radar-legend { display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 11.5px; margin-bottom: 16px; }
+  .radar-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  .leaflet-container { font: inherit; background: #0b0b0d; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
+  .leaflet-popup-content { margin: 10px 12px; font-size: 13px; line-height: 1.45; }
+  .leaflet-popup-content button { margin-top: 8px; padding: 4px 12px; font-size: 12.5px; }
+  .leaflet-control-attribution { background: rgba(14, 9, 7, .7) !important; color: var(--muted) !important; font-size: 10px; }
+  .leaflet-control-attribution a { color: var(--muted) !important; }
+  .plane-icon svg { filter: drop-shadow(0 0 2px rgba(0, 0, 0, .9)); }
+  .you-icon { width: 12px; height: 12px; border-radius: 50%; background: var(--accent-2); border: 2px solid #fff;
+              box-shadow: 0 0 10px var(--accent-2); }
+
+  /* Memory, reminders and watches lists */
+  .item { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; border-top: 1px solid var(--line); }
+  .item:first-child { border-top: none; }
+  .item span { flex: 1; }
+  .item .when { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .item button { flex: none; padding: 0 7px; font-size: 13px; line-height: 20px; color: var(--muted); background: none; }
+
   @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside { display: none; } }
 </style>
 </head>
@@ -194,6 +244,7 @@
     <div class="sub" id="state">Online</div>
   </div>
   <div class="spacer"></div>
+  <button id="listen" title="Fenix answers whenever you say &quot;Fenix&quot; or &quot;Captain&quot;. Speech is processed on this PC only."><span class="dot"></span><span id="listenLabel">Listening</span></button>
   <button id="newchat" title="Start a new conversation">New chat</button>
 </header>
 
@@ -222,6 +273,18 @@
 </main>
 
 <aside>
+  <div class="radar-head"><h2>Live radar (40 nm)</h2><button id="radarExpand" title="Enlarge the map">Expand</button></div>
+  <div id="radar"></div>
+  <button id="radarClose">Close map</button>
+  <div class="radar-legend">
+    <span><i style="background:#ff5c5c"></i>&lt;5k ft</span><span><i style="background:#ff8a3d"></i>&lt;15k</span>
+    <span><i style="background:#ffc94d"></i>&lt;30k</span><span><i style="background:#f6ece2"></i>30k+</span>
+    <span><i style="background:#7fb2ff"></i>military</span>
+  </div>
+  <h2>Reminders &amp; alerts</h2>
+  <div class="card" id="alerts"><span class="line">None set. Try "remind me in 10 minutes to stretch".</span></div>
+  <h2>Fenix remembers</h2>
+  <div class="card" id="memory"><span class="line">Nothing yet. Try "remember my home airport is KIND".</span></div>
   <h2>Location</h2>
   <div class="card" id="loc"><span class="line">Locating...</span></div>
   <h2>Weather</h2>
@@ -243,6 +306,10 @@ const LABELS = {
   system_info: "Checking the system", list_directory: "Looking in a folder", read_file: "Reading a file",
   search_files: "Searching files", open_item: "Opening", write_file: "Writing a file", run_command: "Running a command",
   web_search: "Searching the web", web_fetch: "Reading a web page", code_execution: "Processing results",
+  watch_flight: "Watching flight", watch_sky: "Watching the sky", list_watches: "Checking watches",
+  cancel_watch: "Stopping a watch", remember: "Remembering", forget: "Forgetting", set_reminder: "Setting a reminder",
+  list_reminders: "Checking reminders", cancel_reminder: "Cancelling a reminder", media: "Media",
+  set_volume: "Setting volume", now_playing: "Checking what's playing", lock_pc: "Locking the PC",
 };
 
 async function api(path, body) {
@@ -340,13 +407,20 @@ function onEvent(ev) {
     box.querySelector(".deny").onclick = () => answer(false);
     add(box);
     box.querySelector(".deny").focus();
+    window.fenixDesktop?.show();  // a voice request may need approval while Fenix is hidden in the tray
   } else if (ev.type === "reply") {
     add(div("msg fenix", markdown(ev.text || "(no reply)")));
     speak(ev.text || "");
   } else if (ev.type === "error") {
     add(div("msg error", esc(ev.text)));
+  } else if (ev.type === "announce") {  // a reminder or flight alert, spoken without being asked
+    add(div("announce", `<span class="badge">${ev.kind === "flight" ? "Flight alert" : "Reminder"}</span>${esc(ev.text)}`));
+    chime();
+    setTimeout(() => speak(ev.text), 450);
+    refreshLists();
   } else if (ev.type === "done") {
     setBusy(false); input.focus();
+    refreshLists();
   }
 }
 
@@ -515,11 +589,14 @@ function speakable(md) {
 }
 // Fenix speaks with the backend's Ryan neural voice (works in the desktop app and Edge alike).
 let speechAudio = null, speechToken = 0;
+let speaking = false, spokeAt = 0;  // so the listener doesn't hear Fenix's own voice
+function doneSpeaking() { speaking = false; spokeAt = performance.now(); }
 async function speak(text) {
   stopSpeaking();
   const clean = speakable(text).trim();
   if (!clean) return;
   const mine = ++speechToken;
+  speaking = true;
   try {
     const res = await fetch("/api/tts", {
       method: "POST", headers: { "Content-Type": "application/json", "X-Fenix-Token": TOKEN },
@@ -528,7 +605,7 @@ async function speak(text) {
     const url = URL.createObjectURL(await res.blob());
     if (mine !== speechToken) return;  // something newer started, or speech was stopped
     speechAudio = new Audio(url);
-    speechAudio.onended = () => URL.revokeObjectURL(url);
+    speechAudio.onended = () => { URL.revokeObjectURL(url); if (mine === speechToken) doneSpeaking(); };
     await speechAudio.play();
   } catch (e) {
     if (mine === speechToken) speakLocally(clean);  // offline or service problem: use a built-in voice
@@ -537,20 +614,159 @@ async function speak(text) {
 function speakLocally(text) {
   speechSynthesis.cancel();
   const voice = fenixVoice();
+  const mine = speechToken;
   // Speak sentence by sentence: long single utterances can get cut off.
-  for (const part of speakable(text).split(/(?<=[.!?])\s+|\n+/)) {
-    if (!part.trim()) continue;
+  const parts = speakable(text).split(/(?<=[.!?])\s+|\n+/).filter(p => p.trim());
+  if (!parts.length) return doneSpeaking();
+  parts.forEach((part, i) => {
     const u = new SpeechSynthesisUtterance(part.trim());
     if (voice) u.voice = voice;
     u.rate = 1.05;
+    if (i === parts.length - 1) u.onend = u.onerror = () => { if (mine === speechToken) doneSpeaking(); };
     speechSynthesis.speak(u);
-  }
+  });
 }
 function stopSpeaking() {
   speechToken++;
   if (speechAudio) { speechAudio.pause(); speechAudio = null; }
   speechSynthesis.cancel();
+  if (speaking) doneSpeaking();
 }
+
+// ================= ALWAYS-ON LISTENING ("Fenix" / "Captain") =================
+// The mic stays open; only stretches of speech are sent to the local Whisper model on this PC.
+// Speech that doesn't contain a wake word is thrown away. Paused while Fenix is thinking, talking,
+// or recording a push-to-talk question.
+const listenBtn = $("listen"), listenLabel = $("listenLabel");
+let listener = null;
+let listenWanted = localStorage.getItem("fenixListen") !== "off";
+
+const FOLLOWUP_MS = 8000;  // after Fenix finishes talking, a follow-up needs no wake word for this long
+
+// What the listener is doing right now:
+//   "off"      push-to-talk is recording, or too many checks are already queued
+//   "barge"    Fenix is talking or thinking: only "Fenix/Captain, stop" counts
+//   "followup" Fenix just finished talking: any question counts, no name needed
+//   "wake"     normal: only speech with "Fenix" or "Captain" counts
+function listenMode() {
+  if (rec || !listener) return "off";
+  if (speaking || busy) return listener.inFlight >= 1 ? "off" : "barge";
+  const since = performance.now() - spokeAt;
+  if (since < 700) return "off";  // the tail of Fenix's own voice
+  if (listener.inFlight >= 2) return "off";
+  return since < FOLLOWUP_MS && spokeAt > 0 ? "followup" : "wake";
+}
+function listenPaused() { return listenMode() === "off"; }
+function showListenState() {
+  const mode = listener ? listenMode() : "off";
+  listenBtn.classList.toggle("on", !!listener);
+  listenBtn.classList.toggle("paused", !!listener && (mode === "off" || mode === "barge"));
+  listenLabel.textContent = !listener ? "Not listening" : mode === "followup" ? "Go ahead..." : "Listening";
+}
+setInterval(showListenState, 500);
+
+async function startListener() {
+  if (listener) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    add(div("msg error", esc("Can't listen for \"Fenix\": microphone unavailable (" + e.message + ").")));
+    listenWanted = false; localStorage.setItem("fenixListen", "off"); showListenState();
+    return;
+  }
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" })));
+  const source = ctx.createMediaStreamSource(stream);
+  const node = new AudioWorkletNode(ctx, "capture");
+  const sink = ctx.createGain(); sink.gain.value = 0;
+  source.connect(node); node.connect(sink); sink.connect(ctx.destination);
+
+  // preroll keeps the last ~0.5 s so the start of a word isn't clipped when speech begins
+  listener = { ctx, stream, preroll: [], seg: null, inFlight: 0 };
+  node.port.onmessage = (e) => {
+    const L = listener; if (!L) return;
+    const buf = e.data, now = performance.now();
+    const mode = listenMode();
+    if (mode === "off") { L.preroll = []; L.seg = null; listenBtn.classList.remove("hearing"); return; }
+    let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    const loud = Math.sqrt(sum / buf.length) > 0.015;
+    if (!L.seg) {
+      L.preroll.push(buf); if (L.preroll.length > 64) L.preroll.shift();  // 64 x 128 samples = 0.5 s
+      if (loud) { L.seg = { chunks: L.preroll, started: now, lastLoud: now, loudMs: 0, mode }; L.preroll = []; }
+      return;
+    }
+    const s = L.seg; s.chunks.push(buf);
+    if (loud) { s.lastLoud = now; s.loudMs += 8; }
+    listenBtn.classList.add("hearing");
+    // A stretch of speech ends after 0.9 s of quiet, or at 15 s.
+    if (now - s.lastLoud > 900 || now - s.started > 15000) {
+      L.seg = null; listenBtn.classList.remove("hearing");
+      if (s.loudMs >= 240) checkForWakeWord(s.chunks, s.mode);  // ignore clicks and bumps
+    }
+  };
+  showListenState();
+}
+
+function stopListener() {
+  if (!listener) return;
+  listener.stream.getTracks().forEach(t => t.stop());
+  listener.ctx.close();
+  listener = null; listenBtn.classList.remove("hearing");
+  showListenState();
+}
+
+function toPcm(chunks) {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const pcm = new Int16Array(total); let o = 0;
+  for (const c of chunks) for (let i = 0; i < c.length; i++) pcm[o++] = Math.max(-1, Math.min(1, c[i])) * 0x7fff;
+  return pcm;
+}
+
+async function checkForWakeWord(chunks, mode = "wake") {
+  const L = listener; if (!L) return;
+  L.inFlight++;
+  try {
+    const q = mode === "followup" ? "?followup=1" : mode === "barge" ? "?barge=1" : "";
+    const res = await fetch("/api/listen" + q, {
+      method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Fenix-Token": TOKEN }, body: toPcm(chunks).buffer });
+    checkRestarted(res);
+    const j = await res.json();
+    if (j.ok && j.stop) {  // "Fenix, stop": quiet now, and stop working if it's mid-request
+      stopSpeaking();
+      if (busy) stop();
+      return;
+    }
+    if (!j.ok || !j.wake || busy || rec) return;
+    if (j.text) { ask(j.text, true); }             // "Captain, what's the weather?"
+    else { chime(); setTimeout(startRecording, 300); }  // just "Hey Fenix": chime, then listen for the question
+  } catch (e) {
+    /* a missed wake word isn't worth an error message */
+  } finally {
+    if (L) L.inFlight--;
+  }
+}
+
+// Two quick rising tones: "I'm listening".
+function chime() {
+  const ctx = new AudioContext(), t = ctx.currentTime;
+  [[660, 0], [990, 0.11]].forEach(([freq, at]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = freq; o.type = "sine";
+    g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(0.18, t + at + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.16);
+    o.connect(g); g.connect(ctx.destination); o.start(t + at); o.stop(t + at + 0.18);
+  });
+  setTimeout(() => ctx.close(), 600);
+}
+
+listenBtn.onclick = () => {
+  listenWanted = !listener;
+  localStorage.setItem("fenixListen", listenWanted ? "on" : "off");
+  listenWanted ? startListener() : stopListener();
+};
+if (listenWanted) startListener();
 // Used by the desktop app's global hotkey
 window.fenixToggleMic = () => (rec ? stopRecording() : startRecording());
 
@@ -576,6 +792,129 @@ async function refreshStatus() {
 }
 refreshStatus();
 setInterval(refreshStatus, 120000);
+
+// --- reminders, flight alerts and memory (side panel) ---
+async function refreshLists() {
+  let d;
+  try { d = await api("/api/lists"); } catch { return; }
+  const when = (iso) => {
+    const t = new Date(iso), today = new Date();
+    const time = t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1);
+    return t.toDateString() === today.toDateString() ? time
+      : t.toDateString() === tomorrow.toDateString() ? "Tmrw " + time
+      : t.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time;
+  };
+  const alerts = [
+    ...d.reminders.map(r => `<div class="item"><span class="when">${esc(when(r.due))}</span><span>${esc(r.message)}${r.repeat === "daily" ? " <span class=line>(daily)</span>" : ""}</span></div>`),
+    ...d.watches.map(w => `<div class="item"><span class="when">✈</span><span>${esc(w)}</span></div>`),
+  ];
+  $("alerts").innerHTML = alerts.length ? alerts.join("")
+    : `<span class="line">None set. Try "remind me in 10 minutes to stretch" or "tell me when AAL2356 lands".</span>`;
+  $("memory").innerHTML = d.memory.length
+    ? d.memory.map(m => `<div class="item"><span>${esc(m.text)}</span><button data-id="${esc(m.id)}" title="Forget this">×</button></div>`).join("")
+    : `<span class="line">Nothing yet. Try "remember my home airport is KIND".</span>`;
+}
+$("memory").addEventListener("click", async (e) => {
+  const id = e.target.closest("button")?.dataset.id;
+  if (id) { await api("/api/memory/delete", { id }); refreshLists(); }
+});
+refreshLists();
+setInterval(refreshLists, 30000);
+
+// --- live radar map (planes within 40 nm, refreshed every 5 s while Fenix is on screen) ---
+const radarEl = $("radar");
+let radarMap = null, youMarker = null, radarImperial = true;
+const planeMarkers = new Map();
+
+function altColor(p) {
+  if (p.mil) return "#7fb2ff";
+  if (p.alt === "ground" || p.alt == null) return "#8a7a6e";
+  return p.alt < 5000 ? "#ff5c5c" : p.alt < 15000 ? "#ff8a3d" : p.alt < 30000 ? "#ffc94d" : "#f6ece2";
+}
+function planeIcon(p) {
+  const c = altColor(p);
+  return L.divIcon({
+    className: "plane-icon", iconSize: [22, 22], iconAnchor: [11, 11],
+    html: `<svg viewBox="0 0 24 24" width="22" height="22" style="transform:rotate(${Math.round(p.track || 0)}deg)">
+      <path fill="${c}" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v2.1l-7.3-2.3v4.5l2 1.5V21l-3.2-.9-3.2.9v-1.7l2-1.5v-4.5l-7.3 2.3v-2.1l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2Z"/></svg>`,
+  });
+}
+function planePopup(p) {
+  const alt = p.alt === "ground" ? "on the ground" : p.alt == null ? "altitude unknown"
+    : radarImperial ? `${p.alt.toLocaleString()} ft` : `${Math.round(p.alt * 0.3048).toLocaleString()} m`;
+  const spd = p.gs == null ? "" : radarImperial ? ` · ${Math.round(p.gs * 1.15078)} mph` : ` · ${Math.round(p.gs * 1.852)} km/h`;
+  const name = p.cs || p.reg || p.hex;
+  return `<b>${esc(name)}</b>${p.mil ? " · military" : ""}<br>${esc(p.desc || p.type || "Unknown type")}` +
+    `${p.reg && p.reg !== name ? " · " + esc(p.reg) : ""}<br>${esc(alt)}${esc(spd)}` +
+    (p.cs ? `<br><button data-track="${esc(p.cs)}">Track with Fenix</button>` : "");
+}
+
+async function refreshRadar() {
+  if (document.visibilityState !== "visible" || typeof L === "undefined") return;
+  let d;
+  try {
+    const res = await fetch("/api/radar", { headers: { "X-Fenix-Token": TOKEN } });
+    if (!res.ok) return;
+    d = await res.json();
+  } catch { return; }
+  radarImperial = d.imperial;
+  if (!radarMap) {
+    radarMap = L.map(radarEl, { zoomControl: true, attributionControl: true }).setView([d.here.lat, d.here.lon], 8);
+    // Esri's dark gray canvas (free, no key) plus its labels layer on top
+    const esri = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
+    L.tileLayer(esri + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 16, attribution: '&copy; <a href="https://www.esri.com" target="_blank">Esri</a>, HERE, Garmin, OpenStreetMap',
+    }).addTo(radarMap);
+    radarMap.attributionControl.setPrefix(false);
+    L.tileLayer(esri + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16 }).addTo(radarMap);
+    youMarker = L.marker([d.here.lat, d.here.lon], {
+      icon: L.divIcon({ className: "", html: '<div class="you-icon"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }),
+      interactive: false, keyboard: false,
+    }).addTo(radarMap);
+    radarMap.on("popupopen", (e) => {
+      e.popup.getElement()?.querySelector("button[data-track]")?.addEventListener("click", (ev) => {
+        ask("Track " + ev.target.dataset.track);
+        radarMap.closePopup();
+        setRadarExpanded(false);
+      });
+    });
+  }
+  youMarker.setLatLng([d.here.lat, d.here.lon]);
+  const seen = new Set();
+  for (const p of d.planes) {
+    seen.add(p.hex);
+    let m = planeMarkers.get(p.hex);
+    if (!m) {
+      m = L.marker([p.lat, p.lon], { icon: planeIcon(p), keyboard: false }).addTo(radarMap);
+      m.bindPopup("");
+      m.bindTooltip("", { direction: "top", offset: [0, -10] });
+      planeMarkers.set(p.hex, m);
+    } else {
+      m.setLatLng([p.lat, p.lon]);
+      m.setIcon(planeIcon(p));
+    }
+    m.setPopupContent(planePopup(p));
+    m.setTooltipContent(esc(p.cs || p.type || p.hex));
+  }
+  for (const [hex, m] of planeMarkers) if (!seen.has(hex)) { m.remove(); planeMarkers.delete(hex); }
+}
+
+function setRadarExpanded(on) {
+  radarEl.classList.toggle("expanded", on);
+  $("radarExpand").textContent = on ? "Shrink" : "Expand";
+  setTimeout(() => {
+    if (!radarMap) return;
+    radarMap.invalidateSize();
+    radarMap.setView(youMarker.getLatLng(), on ? 9 : 8);  // centre on you
+  }, 50);
+}
+$("radarExpand").onclick = () => setRadarExpanded(!radarEl.classList.contains("expanded"));
+$("radarClose").onclick = () => setRadarExpanded(false);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && radarEl.classList.contains("expanded")) setRadarExpanded(false); });
+document.addEventListener("visibilitychange", refreshRadar);
+refreshRadar();
+setInterval(refreshRadar, 5000);
 </script>
 </body>
 </html>

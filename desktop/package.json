@@ -1,7 +1,7 @@
 {
   "name": "fenix",
   "productName": "Fenix",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Fenix personal assistant",
   "main": "main.js",
   "private": true,
@@ -31,6 +31,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "main-preload.js",
       "settings.html",
       "package.json"
     ],

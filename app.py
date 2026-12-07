@@ -151,6 +151,8 @@ class State:
         self.approvals: dict[str, dict] = {}
         self.last_ping = time.time()
         self.status_cache: dict = {"at": 0, "value": None}
+        self.radar_cache: dict = {"at": 0, "value": None}
+        self.windows = 0  # connected windows; announcements wait until someone can hear them
         self.fenix = None
         self.ready = threading.Event()
         # Loading the Claude library takes a few seconds; do it in the background so the window opens at once.
@@ -210,6 +212,60 @@ class State:
         self.status_cache.update(at=time.time(), value=value)
         return value
 
+    def radar(self) -> dict:
+        """Aircraft around the user for the live map (shared by all windows, refreshed at most every 4 s)."""
+        if self.radar_cache["value"] and time.time() - self.radar_cache["at"] < 4:
+            return self.radar_cache["value"]
+        from fenix_tools.flights import API
+        from fenix_tools.location import locate
+        from fenix_tools.net import get_json
+        from fenix_tools.watches import TYPE_NAMES
+        here = locate()
+        ac = get_json(f"{API}/point/{here['lat']:.4f}/{here['lon']:.4f}/40", timeout=10).get("ac", [])
+        planes = [{"hex": a.get("hex"), "cs": (a.get("flight") or "").strip(), "type": a.get("t") or "",
+                   "desc": TYPE_NAMES.get(a.get("t") or "") or a.get("desc") or "", "reg": a.get("r") or "",
+                   "lat": a["lat"], "lon": a["lon"],
+                   "alt": a.get("alt_baro"), "gs": a.get("gs"), "track": a.get("track") or a.get("true_heading") or 0,
+                   "mil": bool((a.get("dbFlags") or 0) & 1)}
+                  for a in ac if a.get("lat") is not None]
+        value = {"here": {"lat": here["lat"], "lon": here["lon"]}, "planes": planes,
+                 "imperial": fenix_config.load()["units"] == "imperial"}
+        self.radar_cache.update(at=time.time(), value=value)
+        return value
+
+    def announce(self, text: str, kind: str) -> None:
+        self.events.put({"type": "announce", "kind": kind, "text": text})
+
+
+def reminder_loop() -> None:
+    """Announce reminders when due (checked every 5 s), but only while a window is connected to hear them."""
+    from fenix_tools import reminders
+    first = True
+    while True:
+        time.sleep(5)
+        if STATE.windows <= 0:
+            continue
+        try:
+            for msg in reminders.due_now(startup=first):
+                STATE.announce(msg, "reminder")
+        except Exception:
+            logging.exception("reminder check failed")
+        first = False
+
+
+def watch_loop() -> None:
+    """Check flight and sky watches about once a minute."""
+    from fenix_tools import watches
+    while True:
+        time.sleep(60)
+        if STATE.windows <= 0:
+            continue
+        try:
+            for msg in watches.check():
+                STATE.announce(msg, "flight")
+        except Exception:
+            logging.exception("watch check failed")
+
 
 STATE: State | None = None
 
@@ -261,6 +317,7 @@ class Handler(BaseHTTPRequestHandler):
             # A reconnecting window resumes after the last event it saw; a new window starts from now.
             last = self.headers.get("Last-Event-ID")
             cursor = int(last) + 1 if last and last.isdigit() else len(STATE.events.items)
+            STATE.windows += 1
             try:
                 while True:
                     batch = STATE.events.read_from(cursor, timeout=15)
@@ -273,6 +330,38 @@ class Handler(BaseHTTPRequestHandler):
                     STATE.last_ping = time.time()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                 return
+            finally:
+                STATE.windows -= 1
+        elif self.path.startswith("/leaflet/"):  # map library, bundled with Fenix (no CDN)
+            if not self._allowed(False):
+                return
+            name = self.path.split("?")[0][len("/leaflet/"):]
+            types = {".js": "application/javascript", ".css": "text/css", ".png": "image/png"}
+            file = (RESOURCES / "web" / "leaflet" / name).resolve()
+            if (file.parent != (RESOURCES / "web" / "leaflet").resolve() and
+                    file.parent != (RESOURCES / "web" / "leaflet" / "images").resolve()) or \
+                    file.suffix not in types or not file.is_file():
+                return self.send_error(404)
+            body = file.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", types[file.suffix])
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/api/radar":
+            if self._allowed(True):
+                try:
+                    self._json(STATE.radar())
+                except Exception as e:
+                    self._json({"error": str(e)}, 502)
+        elif self.path == "/api/lists":  # memory, reminders and watches for the side panel
+            if self._allowed(True):
+                from fenix_tools import memory, reminders, store, watches
+                self._json({"memory": memory.facts(),
+                            "reminders": [{"message": r["message"], "due": r["due"], "repeat": r["repeat"]}
+                                          for r in reminders.upcoming()[:5]],
+                            "watches": [watches._describe_watch(w) for w in store.load("watches")]})
         elif self.path == "/icon.png":  # window and taskbar icon
             if self._allowed(False):
                 body = (RESOURCES / "web" / "phoenix.png").read_bytes()
@@ -299,13 +388,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._allowed(True):
             return
-        if self.path == "/api/transcribe":  # body: raw 16 kHz mono 16-bit PCM from the window's microphone
+        route, _, query = self.path.partition("?")
+        if route in ("/api/transcribe", "/api/listen"):  # body: raw 16 kHz mono 16-bit PCM from the microphone
             n = int(self.headers.get("Content-Length") or 0)
             if n > MAX_AUDIO_BYTES:
                 return self._json({"ok": False, "error": "Recording too long (60 seconds max)."}, 413)
             try:
                 import voice
-                return self._json({"ok": True, "text": voice.transcribe(self.rfile.read(n))})
+                pcm = self.rfile.read(n)
+                if route == "/api/listen":  # always-on listening: only speech addressed to Fenix comes back
+                    mode = "followup" if "followup=1" in query else "barge" if "barge=1" in query else "wake"
+                    return self._json({"ok": True, **voice.listen(pcm, mode)})
+                return self._json({"ok": True, "text": voice.transcribe(pcm)})
             except Exception as e:
                 logging.exception("transcription failed")
                 return self._json({"ok": False, "error": f"Speech recognition failed: {e}"}, 500)
@@ -349,6 +443,9 @@ class Handler(BaseHTTPRequestHandler):
             if STATE.fenix:
                 STATE.fenix.reset()
             self._json({"ok": True})
+        elif self.path == "/api/memory/delete":
+            from fenix_tools import memory
+            self._json({"ok": memory.forget_id(str(data.get("id", "")))})
         elif self.path == "/api/ping":
             STATE.last_ping = time.time()
             self._json({"ok": True})
@@ -388,6 +485,8 @@ def main() -> None:
             threading.Thread(target=exit_with_parent, args=(int(parent),), daemon=True).start()
     else:
         threading.Thread(target=watchdog, args=(server,), daemon=True).start()
+    threading.Thread(target=reminder_loop, daemon=True).start()
+    threading.Thread(target=watch_loop, daemon=True).start()
     logging.info("Fenix backend started on %s (%s, data in %s)", URL, "desktop app" if MANAGED else "browser window", DATA)
     if not MANAGED and "--no-window" not in sys.argv:
         open_window()

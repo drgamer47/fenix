@@ -13,6 +13,8 @@ cd C:\Users\hull9\fenix
 Credentials: run `ant auth login` (browser sign-in to a Claude Console account), or create an API key at
 https://platform.claude.com/settings/keys and set `ANTHROPIC_API_KEY`. API usage is billed separately from a claude.ai plan.
 
+Everything Fenix can do, with example phrases and the version history: [FEATURES.md](FEATURES.md).
+
 ## Desktop app (Electron)
 
 Install with `desktop\dist\Fenix-Setup-<version>.exe` (copy it to any of your PCs). Fenix then runs from the
@@ -65,13 +67,21 @@ claude mcp add fenix -- C:\Users\hull9\fenix\.venv\Scripts\python.exe C:\Users\h
 
 ## Voice
 
-Click the mic button or press **Ctrl+Space**, speak, and pause: it sends automatically. Speech is recognized
-on this PC with Whisper (`voice.py`; model set by `whisper_model` in `config.json`). Replies are spoken with
-Edge's voices (choose in the side panel; "online" voices send the reply text to Microsoft). Esc stops speaking.
+Say "Fenix" or "Captain" anywhere in a sentence, or click the mic / press **Ctrl+Space**. Speech is recognized
+on this PC with Whisper (`voice.py`; model set by `whisper_model` in `config.json`); speech without a wake word is
+discarded. Replies are spoken in Ryan's voice (Microsoft neural voice via edge-tts, which sends the reply text to
+Microsoft). Esc or "Fenix, stop" stops speaking.
+
+Memory, reminders and flight watches are saved as JSON in the data folder (`memory.json`, `reminders.json`,
+`watches.json`).
+
+## Releasing
+
+Add what changed under `### Unreleased` in FEATURES.md, then `.\release.ps1` (`-CheckOnly` previews the notes).
 
 ## Roadmap
 
 1. ~~Text agent with location, weather, flights, files, shell~~
-2. Voice: ~~push-to-talk with local Whisper, spoken replies~~; "Hey Fenix" wake word (openWakeWord)
+2. ~~Voice: push-to-talk, wake words, follow-ups, interrupt~~
 3. Screen awareness and mouse/keyboard control
-4. Memory, daily briefing, dashboard
+4. ~~Memory~~, ~~reminders~~, ~~flight alerts~~, ~~radar map~~; daily briefing

@@ -1,5 +1,6 @@
 """Live aircraft tracking from public ADS-B data (adsb.lol, free, no API key)."""
 import math
+import re
 
 from . import config
 from .location import locate
@@ -117,23 +118,47 @@ def airport_activity(airport: str) -> str:
     return "\n".join(lines)
 
 
+def _remaining(ac: dict, route: str, imperial: bool) -> str:
+    """Distance left to the destination and a rough time at current ground speed (a cross-check on the ETA)."""
+    m = re.search(r"Destination coordinates (-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)", route)
+    if not m or ac.get("lat") is None or not ac.get("gs"):
+        return ""
+    nm = _distance_nm(ac["lat"], ac["lon"], float(m.group(1)), float(m.group(2)))
+    mins = nm / ac["gs"] * 60 + 15  # plus ~15 min for descent, approach and landing
+    dist = f"{nm * 1.15078:,.0f} mi" if imperial else f"{nm * 1.852:,.0f} km"
+    return f"Distance to destination {dist}; at current speed roughly {mins / 60:.0f} h {mins % 60:02.0f} min to landing."
+
+
 def track_flight(callsign: str) -> str:
-    """Find a specific flight by callsign (e.g. "UAL123", "DAL45", "N12345") and report where it is now.
+    """Find a specific flight by callsign (e.g. "UAL123", "DAL45", "N12345"): where it is now, plus its
+    route (origin, destination) and scheduled/estimated landing time when available.
 
     Args:
         callsign: The ICAO flight callsign or registration. Airline codes are ICAO, e.g. UAL not UA.
     """
+    from .schedules import flight_route
+
     cs = callsign.strip().upper().replace(" ", "")
     data = get_json(f"{API}/callsign/{cs}")
     aircraft = data.get("ac", [])
     if not aircraft:
         data = get_json(f"{API}/reg/{cs}")
         aircraft = data.get("ac", [])
+    route = flight_route(cs) if re.fullmatch(r"[A-Z]{3}\d{1,4}[A-Z]?", cs) else ""  # airline callsigns only
     if not aircraft:
-        return f"{cs} isn't broadcasting right now (not airborne, or out of receiver coverage)."
+        msg = f"{cs} isn't broadcasting live position right now (not airborne, or out of receiver coverage)."
+        return msg + ("\n" + route if route else "")
     try:
         origin = locate()
     except Exception:
         origin = None
     imperial = config.load()["units"] == "imperial"
-    return "\n".join(f"{_describe(a, origin, imperial)} | position {a.get('lat')}, {a.get('lon')}" for a in aircraft)
+    lines = [f"{_describe(a, origin, imperial)} | position {a.get('lat')}, {a.get('lon')}" for a in aircraft]
+    if route:
+        lines.append(route)
+        left = _remaining(aircraft[0], route, imperial)
+        if left:
+            lines.append(left)
+    else:
+        lines.append("Route/ETA unavailable from the schedule service for this callsign.")
+    return "\n".join(lines)

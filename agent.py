@@ -8,15 +8,20 @@ from typing import Callable
 
 import anthropic
 
-from fenix_tools import config
+from fenix_tools import config, memory
 from fenix_tools.registry import TOOLS, needs_approval, run_tool, tool_definitions
 
 log = logging.getLogger("fenix")
 
 SYSTEM = """You are Fenix, a personal assistant running on the user's Windows PC (named after the Fenix A320). \
-Requests are often spoken and transcribed, so "Phoenix" at the start of a message addressing you is just your \
-name, not the city. You have tools to:
+Requests are often spoken and transcribed. The user calls you "Fenix" or "Captain", and either can appear \
+anywhere in a spoken request ("Captain, what's the weather", "what's overhead, Fenix?"); "Phoenix" is a \
+mis-transcription of your name, not the city. Answer the request, ignoring the name. You have tools to:
 - check location, weather, live aircraft nearby or by callsign, and airport schedules
+- watch a flight or the sky in the background and announce events out loud later (watch_flight, watch_sky)
+- set reminders and timers that you announce out loud when due
+- remember facts about the user across conversations (remember, forget)
+- control music/video playback and volume, say what's playing, lock the PC
 - search the web and read web pages
 - see system status, browse/search/read files, open websites
 - open apps, files and folders, write files, and run PowerShell commands (the user approves each of these)
@@ -30,6 +35,13 @@ didn't ask about.
 Flights: for an airport's departures or arrivals, use airport_schedule (official times, gates, delays). \
 airport_activity adds what live radar shows right now (taxiing, just took off, on approach). Don't search the \
 web for departure boards; those pages are usually stale or blocked.
+
+Memory: when the user tells you a lasting fact about themselves (home airport, names, preferences, routines) or \
+asks you to remember something, save it with remember. Don't save one-off details or anything they ask you not to. \
+Use what you remember naturally, without announcing that you remembered it.
+
+Reminders: convert relative times ("in 20 minutes", "tomorrow at 7") into local "YYYY-MM-DD HH:MM" using the \
+local time at the top of the message. Confirm briefly with the time.
 
 Web search costs money: search only when needed, and don't repeat a search that didn't help."""
 
@@ -102,7 +114,9 @@ class Fenix:
             response = self.client.beta.messages.create(
                 model=model,
                 max_tokens=16000,
-                system=[{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
+                # The fixed instructions are cached; the memory block after them changes when facts are added.
+                system=[{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}},
+                        {"type": "text", "text": memory.prompt_block()}],
                 tools=tools,
                 messages=self.messages,
                 output_config={"effort": "medium"},

@@ -66,6 +66,52 @@ def _format(f: dict, direction: str) -> str:
     return " | ".join(parts)
 
 
+def flight_route(callsign: str) -> str:
+    """Route and times for a flight by ICAO callsign (e.g. AAL2356): origin, destination, departure and
+    scheduled/estimated arrival. Returns "" if unavailable (no key, unknown flight, quota, network)."""
+    key = _key()
+    if not key:
+        return ""
+    try:
+        data = get_json(f"{API}/flights/callsign/{callsign}", {"withAircraftImage": "false", "withLocation": "false"},
+                        headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": HOST}, timeout=20)
+    except Exception:
+        return ""
+    flights = data if isinstance(data, list) else []
+    if not flights:
+        return ""
+    # Today's schedule can list several legs with this callsign; prefer the one in the air.
+    order = {"EnRoute": 0, "Departed": 1, "Approaching": 1, "Delayed": 2, "Boarding": 3, "GateClosed": 3, "Expected": 4}
+    f = min(flights, key=lambda x: order.get(x.get("status", ""), 9))
+    dep, arr = f.get("departure") or {}, f.get("arrival") or {}
+
+    def name(leg):
+        ap = leg.get("airport") or {}
+        city = ap.get("municipalityName") or ap.get("shortName") or ap.get("name") or "?"
+        code = ap.get("iata") or ap.get("icao") or ""
+        return city + (f" ({code})" if code else "")
+
+    lines = [f"Route: {f.get('number', callsign)} from {name(dep)} to {name(arr)}, status {f.get('status', 'unknown')}."]
+    took_off = dep.get("runwayTime") or dep.get("revisedTime") or dep.get("scheduledTime")
+    if took_off:
+        lines.append(f"Departed {_clock(took_off)} (origin local time).")
+    sched, est = arr.get("scheduledTime"), arr.get("revisedTime") or arr.get("predictedTime")
+    if sched:
+        line = f"Arrival (destination local time): scheduled {_clock(sched)}"
+        if est and _minutes(est) is not None and _minutes(sched) is not None:
+            diff = _minutes(est) - _minutes(sched)
+            line += f", estimated {_clock(est)}" + (f" ({abs(diff)} min {'late' if diff > 0 else 'early'})" if abs(diff) >= 5 else " (on time)")
+        if arr.get("predictedTime") and arr.get("revisedTime"):
+            line += f"; independent prediction {_clock(arr['predictedTime'])}"
+        if sched.get("local"):
+            line += f" (UTC{sched['local'][-6:]})"
+        lines.append(line + ".")
+    loc = (arr.get("airport") or {}).get("location") or {}
+    if loc.get("lat") is not None:
+        lines.append(f"Destination coordinates {loc['lat']}, {loc['lon']}.")
+    return "\n".join(lines)
+
+
 def airport_schedule(airport: str, direction: str = "Departure", minutes_ahead: int = 60,
                      minutes_back: int = 0) -> str:
     """Official flight schedule for an airport (flight numbers, destinations, times, gates, delays).

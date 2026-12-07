@@ -166,9 +166,17 @@ class State:
 
     def _load(self):
         from agent import Fenix
-        from fenix_tools import artifacts, screen
+        from fenix_tools import artifacts, camera, screen
+        from fenix_tools import presence, views
         screen.capture = self.capture_screen
+        camera.capture = lambda: self.capture_screen("camera")
+        camera.track = lambda thing: self.capture_screen("track", label=thing)
+        camera.untrack = lambda: self.events.put({"type": "track_off", "expires": time.time() + 10})
+        views.change = lambda view, open: self.events.put({"type": "view", "view": view, "open": open,
+                                                          "expires": time.time() + 10})
         artifacts.notify = self.events.put
+        presence.announce = lambda text: self.events.put({"type": "announce", "kind": "presence", "text": text, "private": True})
+        presence.cover = lambda: self.events.put({"type": "privacy", "hidden": True})
         self.fenix = Fenix(self.events.put, self.approve)
         self.ready.set()
         try:  # warm up Whisper so the first voice request is quick
@@ -187,17 +195,18 @@ class State:
         self.approvals.pop(approval_id, None)
         return waiter["allow"]
 
-    def capture_screen(self) -> str:
-        """Ask the desktop window for a screenshot (base64 JPEG). Nothing is saved or logged."""
+    def capture_screen(self, source: str = "screen", **extra) -> str:
+        """Ask the desktop window for a screenshot or camera still (base64 JPEG). Nothing is saved or logged."""
         capture_id = uuid.uuid4().hex
         waiter = {"event": threading.Event(), "image": "", "error": ""}
         self.captures[capture_id] = waiter
         # "expires" stops a reloaded window from acting on an old request
-        self.events.put({"type": "screen", "id": capture_id, "expires": time.time() + SCREEN_WAIT_SECONDS})
-        waiter["event"].wait(timeout=SCREEN_WAIT_SECONDS)
+        wait = SCREEN_WAIT_SECONDS * (1 if source == "screen" else 2)  # a camera may have to start up
+        self.events.put({"type": source, "id": capture_id, "expires": time.time() + wait, **extra})
+        waiter["event"].wait(timeout=wait)
         self.captures.pop(capture_id, None)
         if not waiter["image"]:
-            raise RuntimeError(waiter["error"] or "The Fenix window didn't send a screenshot in time.")
+            raise RuntimeError(waiter["error"] or "The Fenix window didn't send a picture in time.")
         return waiter["image"]
 
     def chat(self, text: str, files: list = ()) -> None:
@@ -455,6 +464,38 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "forbidden"}, 403)
         if self.path.startswith("/api/library"):
             return self._library()
+        if self.path == "/api/presence":  # the Watch section of the camera panel
+            from fenix_tools import presence
+            data = self._body()
+            try:
+                if "frame" in data:
+                    return self._json(presence.look(str(data["frame"])))
+                if "learn" in data:
+                    return self._json(presence.learn(list(data["learn"])))
+                if data.get("forget"):
+                    return self._json(presence.forget())
+                if data.get("test"):
+                    return self._json({"sent": presence.alert_phone("Test alert from Fenix.")})
+                if "set" in data:
+                    return self._json(presence.change(dict(data["set"])))
+                return self._json(presence.state())
+            except (ValueError, RuntimeError) as e:
+                return self._json({"error": str(e)})
+            except Exception:
+                log.exception("watching failed")
+                return self._json({"error": "Watching hit a problem; details are in fenix.log."})
+        if self.path == "/api/camera":  # a still the user chose to ask about
+            from fenix_tools import attachments
+            try:
+                picture = base64.b64decode(str(self._body().get("image", "")))
+                prepared = attachments.prepare("camera picture.jpg", picture)
+            except ValueError as e:
+                return self._json({"error": str(e)})
+            upload_id = uuid.uuid4().hex
+            STATE.uploads[upload_id] = prepared
+            STATE.events.put({"type": "attached", "id": upload_id, "name": prepared["name"], "note": "",
+                              "expires": time.time() + 30, "private": True})
+            return self._json({})
         from fenix_tools import editor, terminal
         data = self._body()
         if self.path == "/api/editor":
@@ -516,11 +557,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "That didn't work."})
 
     def do_POST(self):
-        if self.path.partition("?")[0] in ("/api/terminal", "/api/editor", "/api/library", "/api/library/add"):
+        if self.path.partition("?")[0] in ("/api/terminal", "/api/editor", "/api/library", "/api/library/add", "/api/camera", "/api/presence"):
             return self._terminal()
         if not self._allowed(True):
             return
         route, _, query = self.path.partition("?")
+        if route == "/api/privacy":  # the Show button on the cover
+            from fenix_tools import presence
+            if self._body().get("show") is True:
+                presence.show()
+            return self._json({"hidden": presence.hidden})
         if route in ("/api/transcribe", "/api/listen"):  # body: raw 16 kHz mono 16-bit PCM from the microphone
             n = int(self.headers.get("Content-Length") or 0)
             if n > MAX_AUDIO_BYTES:

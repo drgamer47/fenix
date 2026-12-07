@@ -293,6 +293,13 @@
   body.no-panel.art-open { grid-template-columns: minmax(320px, 1fr) 60%; }
   body.no-panel aside { display: none; }
   @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside, #panelToggle { display: none; } }
+  #cover { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; gap: 12px; align-items: center;
+           justify-content: center; background: #0b0705; font-size: 18px; }
+  #cover[hidden] { display: none; }
+  /* Only New chat stays; ask Fenix for the rest. The dot shows while the microphone is listening. */
+  header button:not(#newchat):not(#listen) { display: none !important; }
+  header #listen:not(.on), header #listenLabel { display: none; }
+  header #listen { border: none; background: none; padding: 8px; }
 </style>
 </head>
 <body>
@@ -331,6 +338,7 @@
   <button id="listen" title="Fenix answers whenever you say &quot;Fenix&quot; or &quot;Captain&quot;. Speech is processed on this PC only."><span class="dot"></span><span id="listenLabel">Listening</span></button>
   <button id="calOpen" title="Your calendar">Calendar</button>
   <button id="artOpen" title="Things Fenix has built for you">Artifacts</button>
+  <button id="camOpen" title="Show Fenix something" hidden>Camera</button>
   <button id="libOpen" title="Encrypted copies of your files" hidden>Library</button>
   <button id="codeOpen" title="Code editor (Ctrl+E)" hidden>Code</button>
   <button id="termOpen" title="PowerShell inside Fenix (Ctrl+`)" hidden>Terminal</button>
@@ -438,6 +446,7 @@
   <iframe id="artFrame" title="Artifact" sandbox="allow-scripts"></iframe>
 </section>
 
+<div id="cover" hidden><b>Hidden while you were away</b><span>The library is locked.</span><button id="uncover">Show</button></div>
 <aside>
   <div class="radar-head"><h2>Live radar (40 nm)</h2><button id="radarExpand" title="Enlarge the map">Expand</button></div>
   <div id="radar"></div>
@@ -472,6 +481,16 @@ const $ = (id) => document.getElementById(id);
 const log = $("log"), input = $("input"), send = $("send"), orb = $("orb"), stateEl = $("state");
 let busy = false, typingEl = null;
 
+function setCover(on) {
+  $("cover").hidden = !on;
+}
+async function privacy(show) {
+  const r = await fetch("/api/privacy", { method: "POST", headers: { "Content-Type": "application/json", "X-Fenix-Token": TOKEN }, body: JSON.stringify({ show }) });
+  if (r.ok) setCover((await r.json()).hidden);
+}
+$("uncover").onclick = () => privacy(true);
+setTimeout(() => privacy(false), 0);  // still covered if the page was reloaded
+
 const LABELS = {
   get_location: "Checking location", get_weather: "Checking the weather", flights_nearby: "Scanning the sky",
   track_flight: "Tracking flight", airport_activity: "Watching the airport", airport_schedule: "Reading the departure board",
@@ -491,7 +510,7 @@ const LABELS = {
   log_dash: "Logging your earnings", log_card_payment: "Logging a card payment", remove_card_entry: "Removing an entry",
   card_summary: "Checking your card progress", set_card_goals: "Saving card goals",
   set_manual_account: "Updating an account", remove_manual_account: "Removing an account",
-  library_list: "Searching your library", library_open: "Opening a library file", edit_file: "Changing a file", editor_status: "Looking at your editor", terminal_output: "Reading the terminal",
+  look_through_camera: "Looking through the camera", show_view: "Opening or closing a panel", track_object: "Tracking", stop_tracking: "Stopping tracking", track_spot: "Tracking", library_list: "Searching your library", library_open: "Opening a library file", edit_file: "Changing a file", editor_status: "Looking at your editor", terminal_output: "Reading the terminal",
   bank_balances: "Checking your balances", bank_transactions: "Looking through transactions", set_low_balance_alert: "Setting an alert",
   create_artifact: "Building an artifact", update_artifact: "Changing an artifact", read_artifact: "Looking at an artifact",
   set_artifact_data: "Updating an artifact", show_artifact: "Opening an artifact",
@@ -614,6 +633,14 @@ function onEvent(ev) {
     if (Date.now() / 1000 < ev.expires) setTimeout(() => window.fenixDesktop?.stepAside(), 600);
   } else if (ev.type === "screen") {
     if (Date.now() / 1000 < ev.expires) sendScreen(ev.id);
+  } else if (ev.type === "track") {
+    if (Date.now() / 1000 < ev.expires) sendScreen(ev.id, "track", ev.label);
+  } else if (ev.type === "track_off") {
+    if (Date.now() / 1000 < ev.expires) window.fenixDesktop?.cameraTrack?.("");
+  } else if (ev.type === "view") {
+    if (Date.now() / 1000 < ev.expires) setView(ev.view, ev.open);
+  } else if (ev.type === "camera") {
+    if (Date.now() / 1000 < ev.expires) sendScreen(ev.id, "camera");
   } else if (ev.type === "approval") {
     const box = div("approval", "");
     const show = (k, v) => k === "sheets" && Array.isArray(v)  // spreadsheet contents, readable before allowing
@@ -643,10 +670,12 @@ function onEvent(ev) {
     speak(ev.text || "");
   } else if (ev.type === "error") {
     add(div("msg error", esc(ev.text)));
+  } else if (ev.type === "privacy") {
+    setCover(ev.hidden);
   } else if (ev.type === "announce") {  // a reminder or flight alert, spoken without being asked
-    add(div("announce", `<span class="badge">${ev.kind === "flight" ? "Flight alert" : ev.kind === "bank" ? "Bank" : "Reminder"}</span>${esc(ev.text)}`));
+    add(div("announce", `<span class="badge">${ev.kind === "flight" ? "Flight alert" : ev.kind === "bank" ? "Bank" : ev.kind === "presence" ? "Welcome" : "Reminder"}</span>${esc(ev.text)}`));
     chime();
-    setTimeout(() => speak(ev.text), 450);
+    if (!(ev.private && !$("cover").hidden)) setTimeout(() => speak(ev.text), 450);  // nothing private aloud while hidden
     refreshLists();
   } else if (ev.type === "done") {
     setBusy(false); input.focus();
@@ -656,11 +685,26 @@ function onEvent(ev) {
   }
 }
 
-async function sendScreen(id) {
+// Asked of Fenix: show or hide one of the panels.
+function setView(view, open) {
+  const d = window.fenixDesktop;
+  if (open && view !== "listening") d?.show?.();  // never open something (above all the camera) out of sight
+  if (view === "camera") d?.camera?.(open);
+  else if (view === "code") d?.editor?.(open);
+  else if (view === "terminal") d?.terminal?.(open);
+  else if (view === "library") d?.library?.(open);
+  else if (view === "calendar") openCalendar(open);
+  else if (view === "artifacts") open ? window.fenixArtifacts.open() : window.fenixArtifacts.close();
+  else if (view === "side_panel") setPanel(open);
+  else if (view === "listening" && !!listener !== open) $("listen").click();
+}
+
+async function sendScreen(id, source = "screen", label = "") {
   let reply;
   try {
     if (!window.fenixDesktop?.captureScreen) throw new Error("Seeing the screen only works in the Fenix desktop app.");
-    reply = { id, image: await window.fenixDesktop.captureScreen() };
+    const d = window.fenixDesktop;  // for "track" the answer is a word, not a picture
+    reply = { id, image: await (source === "camera" ? d.cameraFrame() : source === "track" ? d.cameraTrack(label) : d.captureScreen()) };
   } catch (e) {
     reply = { id, error: String(e.message || e) };
   }
@@ -1181,6 +1225,10 @@ refreshLists();
 setInterval(refreshLists, 30000);
 
 window.fenixApi = api;
+if (window.fenixDesktop?.camera) {
+  $("camOpen").hidden = false;
+  $("camOpen").onclick = () => window.fenixDesktop.camera();
+}
 if (window.fenixDesktop?.library) {
   $("libOpen").hidden = false;
   $("libOpen").onclick = () => window.fenixDesktop.library();

@@ -1,5 +1,5 @@
 // Fenix desktop app: starts the Python backend, shows its window, and lives in the system tray.
-const { app, BrowserWindow, WebContentsView, clipboard, Tray, Menu, globalShortcut, session, safeStorage, ipcMain, nativeImage, shell, dialog, Notification, desktopCapturer, screen } = require("electron");
+const { app, BrowserWindow, protocol, WebContentsView, clipboard, Tray, Menu, globalShortcut, session, safeStorage, ipcMain, nativeImage, shell, dialog, Notification, desktopCapturer, screen } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const { spawn } = require("child_process");
 const path = require("path");
@@ -118,17 +118,19 @@ function createWindow() {
   win.loadURL(URL);
   win.once("ready-to-show", () => win.show());
   win.webContents.on("before-input-event", panelKeys);
-  win.webContents.on("did-finish-load", () => { layoutCss = null; if (termOpen || editOpen || libOpen) layout(); });
-  win.on("resize", () => (termOpen || editOpen || libOpen) && layout());
+  win.webContents.on("did-finish-load", () => { layoutCss = null; if (termOpen || editOpen || libOpen || camOpen) layout(); });
+  win.on("resize", () => (termOpen || editOpen || libOpen || camOpen) && layout());
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
   win.on("close", (e) => {  // closing hides to the tray so the hotkey keeps working; Quit is in the tray menu
     if (!quitting) { e.preventDefault(); win.hide(); }
   });
+  win.on("hide", () => toggleCamera(false));  // out of sight means camera off
+  win.on("minimize", () => toggleCamera(false));
   win.on("hide", () => setTimeout(installUpdateIfIdle, 3000));  // a waiting update installs once you're done
 }
 
 // ---------- built-in terminal: its own view along the bottom, separate from the Fenix page ----------
-let termView = null, termOpen = false, editView = null, editOpen = false, libView = null, libOpen = false, layoutCss = null, editorDirty = false;
+let termView = null, termOpen = false, editView = null, editOpen = false, libView = null, libOpen = false, camView = null, camOpen = false, layoutCss = null, editorDirty = false;
 const files = require("./editor-main")(DATA_DIR);
 
 function panelKeys(event, input) {  // Ctrl+` shows the terminal, Ctrl+E the code editor
@@ -141,10 +143,11 @@ function panelKeys(event, input) {  // Ctrl+` shows the terminal, Ctrl+E the cod
 async function layout() {
   const { width, height } = win.getContentBounds();
   const th = termOpen ? Math.min(380, Math.round(height * 0.45)) : 0;
-  const ew = editOpen || libOpen ? Math.max(480, Math.round(width * 0.55)) : 0;  // one side panel at a time
+  const ew = editOpen || libOpen || camOpen ? Math.max(480, Math.round(width * 0.55)) : 0;  // one side panel at a time
   if (termOpen) termView.setBounds({ x: 0, y: height - th, width, height: th });
   if (editOpen) editView.setBounds({ x: width - ew, y: 0, width: ew, height: height - th });
   if (libOpen) libView.setBounds({ x: width - ew, y: 0, width: ew, height: height - th });
+  if (camOpen) camView.setBounds({ x: width - ew, y: 0, width: ew, height: height - th });
   let css = "";
   if (th) css += `html { overflow: hidden } body { height: calc(100vh - ${th}px) !important }`;
   if (ew) css += `html { overflow: hidden } body { width: calc(100vw - ${ew}px) !important; grid-template-columns: 1fr !important }
@@ -156,9 +159,11 @@ async function layout() {
 }
 
 function panelView(page, preload) {
-  const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, preload), contextIsolation: true, sandbox: true } });
+  const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, preload), contextIsolation: true, sandbox: true,
+                                                     backgroundThrottling: page !== "camera.html" } });
   view.setBackgroundColor("#0b0705");
-  view.webContents.loadFile(path.join(__dirname, page));
+  if (page === "camera.html") view.webContents.loadURL("fenixcam://app/camera.html");
+  else view.webContents.loadFile(path.join(__dirname, page));
   view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   view.webContents.on("will-navigate", (e) => e.preventDefault());
   view.webContents.on("before-input-event", (e, input) => {
@@ -181,7 +186,7 @@ function toggleTerminal(open = !termOpen) {
 
 function toggleEditor(open = !editOpen) {
   if (!win || open === editOpen) return;
-  if (open) toggleLibrary(false);
+  if (open) { toggleLibrary(false); toggleCamera(false); }
   editView = editView || panelView("editor.html", "editor-preload.js");
   editOpen = open;
   setPanel(editView, open);
@@ -190,12 +195,30 @@ function toggleEditor(open = !editOpen) {
 
 function toggleLibrary(open = !libOpen) {
   if (!win || open === libOpen) return;
-  if (open) toggleEditor(false);
+  if (open) { toggleEditor(false); toggleCamera(false); }
   libView = libView || panelView("library.html", "library-preload.js");
   libOpen = open;
   setPanel(libView, open);
 }
 
+// The camera view is destroyed when closed, so the camera cannot stay on behind a hidden panel.
+function toggleCamera(open = !camOpen) {
+  if (!win || open === camOpen) return;
+  camOpen = open;
+  if (open) {
+    toggleEditor(false);
+    toggleLibrary(false);
+    camView = panelView("camera.html", "camera-preload.js");
+    setPanel(camView, true);
+  } else {
+    const view = camView;
+    camView = null;
+    setPanel(view, false);
+    view.webContents.close();
+  }
+}
+
+const fromCamera = (e) => camView && e.sender === camView.webContents;
 const fromLibrary = (e) => libView && e.sender === libView.webContents;
 const fromEditor = (e) => editView && e.sender === editView.webContents;
 const fromMain = (e) => win && e.sender === win.webContents;
@@ -207,6 +230,90 @@ async function tellBackend(route, body) {
   if (!res.ok) throw new Error("Fenix isn't answering.");
   return res.json();
 }
+
+// ---------- the camera panel ----------
+ipcMain.on("camera:toggle", (e, open) => {
+  if (fromCamera(e) || fromMain(e)) toggleCamera(typeof open === "boolean" ? open : undefined);
+});
+let watching = false;  // face watching is on: keep the camera view awake and hold updates
+ipcMain.handle("camera:presence", async (e, body) => {
+  if (!fromCamera(e)) throw new Error("not allowed");
+  const result = await tellBackend("api/presence", body);
+  if (typeof result.on === "boolean") watching = result.on;
+  if (result.watching) watching = true;
+  if (result.hide) { toggleTerminal(false); toggleLibrary(false); if (libView) { libView.webContents.close(); libView = null; } }
+  return result;
+});
+ipcMain.handle("camera:attach", async (e, image) => {  // "Ask about this" in the panel
+  if (!fromCamera(e)) throw new Error("not allowed");
+  const result = await tellBackend("api/camera", { image: String(image) });
+  if (!result.error) win.webContents.focus();
+  return result;
+});
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Open the camera panel for Fenix if it is closed: never out of sight, so bring Fenix up first.
+function cameraForFenix() {
+  const opening = !camOpen;
+  if (opening) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    toggleCamera(true);
+  }
+  return { view: camView, opening };
+}
+
+ipcMain.handle("camera:frame", async (e) => {  // Fenix was asked to look
+  if (!fromMain(e)) throw new Error("not allowed");
+  const { view, opening } = cameraForFenix();
+  const still = () => view.webContents.executeJavaScript("window.snapshot ? snapshot(true) : ''");
+  let image = "";
+  for (let i = 0; i < 40 && camView === view && !image; i++) {
+    image = await still();
+    if (!image) await pause(250);
+  }
+  if (image && opening) {  // the first frames are dark while the camera adjusts, and you need a moment to get in view
+    await pause(2000);
+    image = camView === view ? await still() : "";
+  }
+  if (!image) throw new Error("The camera didn't give a picture. Check the camera panel for the reason.");
+  return image;
+});
+
+// "track this phone": a kind of thing, or {name, area} for anything else; empty stops
+ipcMain.handle("camera:track", async (e, label) => {
+  if (!fromMain(e)) throw new Error("not allowed");
+  if (!label) {
+    if (camOpen) await camView.webContents.executeJavaScript("window.stopTracking?.()");
+    return "stopped";
+  }
+  const { view } = cameraForFenix();
+  for (let i = 0; i < 40 && camView === view; i++) {
+    if (await view.webContents.executeJavaScript("typeof window.track === 'function' && typeof window.snapshot === 'function'")) {
+      return view.webContents.executeJavaScript(typeof label === "object"
+        ? `window.trackRegion(${JSON.stringify(String(label.name))}, ${JSON.stringify(label.area)})`
+        : `window.track(${JSON.stringify(String(label))})`);
+    }
+    await pause(250);
+  }
+  throw new Error("The tracker didn't start.");
+});
+
+// The camera page and the tracker's files are served from the app itself (a plain file page can't load them).
+const CAMERA_FILES = /^(presence\.js|follow\.js|camera\.html|camera\.js|tracker\.js|models\/[\w.-]+\.tflite|node_modules\/@mediapipe\/tasks-vision\/[\w./-]+)$/;
+const FILE_TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm" };
+
+async function serveCamera(request) {
+  const wanted = decodeURIComponent(new (require("url").URL)(request.url).pathname).slice(1);
+  if (!CAMERA_FILES.test(wanted) || wanted.includes("..")) return new Response("not found", { status: 404 });
+  try {
+    const body = await fs.promises.readFile(path.join(__dirname, wanted));
+    return new Response(body, { headers: { "Content-Type": FILE_TYPES[path.extname(wanted)] || "application/octet-stream" } });
+  } catch {
+    return new Response("not found", { status: 404 });
+  }
+}
+protocol.registerSchemesAsPrivileged([{ scheme: "fenixcam", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 // ---------- the file library panel ----------
 ipcMain.on("library:toggle", (e, open) => {
@@ -330,7 +437,7 @@ app.on("browser-window-blur", () => (lastUsed = Date.now()));
 app.on("browser-window-focus", () => (lastUsed = Date.now()));
 setInterval(() => installUpdateIfIdle(), 60 * 1000);
 function installUpdateIfIdle() {
-  if (!updateReady) return false;
+  if (!updateReady || (camOpen && watching)) return false;  // don't restart in the middle of watching
   const inUse = win && win.isVisible() && (win.isFocused() || Date.now() - lastUsed < 10 * 60 * 1000);
   if (inUse) return false;
   installUpdate();
@@ -446,12 +553,17 @@ function talk() {
 // ---------- start ----------
 app.whenReady().then(async () => {
   if (!firstInstance) return;  // quit() is not immediate; a second copy must not start (and replace) the backend
-  // Allow the microphone (for talking to Fenix) only for Fenix's own page.
+  protocol.handle("fenixcam", serveCamera);
+  // The microphone only for Fenix's own page, and video only for the camera panel.
+  const isCamera = (wc) => !!camView && wc === camView.webContents;
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
-    cb(permission === "media" && (details.requestingUrl || "").startsWith(URL));
+    const kinds = details.mediaTypes || [];
+    cb(permission === "media" && (isCamera(wc) ? !kinds.includes("audio")
+      : (details.requestingUrl || "").startsWith(URL) && !kinds.includes("video")));
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) =>
-    permission === "media" && (origin || "").startsWith(URL.slice(0, -1)));
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) =>
+    permission === "media" && (isCamera(wc) ? details.mediaType !== "audio"
+      : (origin || "").startsWith(URL.slice(0, -1)) && details.mediaType !== "video"));
 
   tray = new Tray(nativeImage.createFromPath(ICON));
   tray.setToolTip("Fenix");

@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld("fenixDesktop", {
   captureScreen: () => ipcRenderer.invoke("screen:capture"),
   terminal: (open) => ipcRenderer.send("terminal:toggle", open),  // only shows or hides it
   editor: (open) => ipcRenderer.send("editor:toggle", open),  // only shows or hides it
+  camera: (open) => ipcRenderer.send("camera:toggle", open),  // only shows or hides it
+  cameraFrame: () => ipcRenderer.invoke("camera:frame"),  // a still, only while the panel is open
+  cameraTrack: (label) => ipcRenderer.invoke("camera:track", label),  // "" stops
   library: (open) => ipcRenderer.send("library:toggle", open),  // only shows or hides it
   edited: (file) => ipcRenderer.send("editor:edited", file),
 });

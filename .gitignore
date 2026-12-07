@@ -14,3 +14,5 @@ config.json
 keys.json
 bank.dat
 .env
+face.dat
+presence.json

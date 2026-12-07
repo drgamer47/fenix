@@ -1,5 +1,6 @@
 """All Fenix tools in one place: the function, its JSON schema, and whether it needs approval."""
-from . import artifacts, bank, computer, dash, editor, events, library, flights, homeassistant, location, media, memory, reminders, terminal, schedules, screen, shifts, spreadsheets, watches, weather
+from . import artifacts, bank, camera, computer, dash, editor, events, library, flights, homeassistant, location, media, memory, reminders, terminal, schedules, screen, shifts, spreadsheets, watches, weather
+from . import presence, views
 
 
 def _is_website(target: str) -> bool:
@@ -216,6 +217,24 @@ TOOLS = {
                        "Take a screenshot of the monitor the user's mouse is on and look at it. Only when the user "
                        "asks about something on their screen (an error, a window, 'what am I looking at').",
                        _schema({}), False),
+    "look_through_camera": (camera.look_through_camera,
+                            "Look at one still from the camera, turning it on if it is off. Only when the user asks you to "
+                            "look ('open the camera', 'what do you see', 'what am I holding', 'read this').", _schema({}), False),
+    "track_object": (camera.track_object,
+                     "Put a red box around something in the camera and follow it ('track this phone'). Turns the camera "
+                     "on if needed. Only when the user asks to track or follow something.",
+                     _schema({"thing": {**STR, "enum": camera.THINGS, "description": "phone = cell phone; my face = face; me = person"}}, ["thing"]), False),
+    "track_spot": (camera.track_spot,
+                   "Red box that follows anything track_object has no name for (headphones, keys, a ring, a hand). "
+                   "First call look_through_camera, then give the box around it in that picture, in pixels.",
+                   _schema({"name": STR, "left": INT, "top": INT, "right": INT, "bottom": INT},
+                           ["name", "left", "top", "right", "bottom"]), False),
+    "stop_tracking": (camera.stop_tracking, "Remove the tracking box.", _schema({}), False),
+    "show_view": (views.show_view,
+                  "Open or close a panel when the user asks: camera, code editor, terminal, library, calendar, artifacts, "
+                  "side_panel (radar, weather, money, reminders) or listening (the wake-word microphone). Opening the "
+                  "camera this way sends no picture.",
+                  _schema({"view": {**STR, "enum": list(views.NAMES)}, "open": {"type": "boolean"}}, ["view", "open"]), False),
     "system_info": (computer.system_info, "Local time, OS, uptime and free disk space.", _schema({}), False),
     "list_directory": (computer.list_directory, "List files and folders in a directory. Supports ~.",
                        _schema({"path": STR}), False),
@@ -267,5 +286,7 @@ def needs_approval(name: str, args: dict) -> bool:
 
 
 def run_tool(name: str, args: dict):
+    if presence.hidden and name in presence.GUARDED:
+        return "Money details and the library are hidden because the user stepped away. They need to press Show first."
     result = TOOLS[name][0](**args)
     return result if isinstance(result, list) else str(result)  # a list is content blocks (a screenshot)

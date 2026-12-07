@@ -9,5 +9,6 @@ winrt-Windows.Media.Control
 pyinstaller
 openpyxl
 pywinpty
+opencv-python-headless
 fido2
 cryptography

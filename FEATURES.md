@@ -76,6 +76,25 @@ the calendar. Set up once by telling Fenix your pay rules.
 - Sent to Claude only when you press Send, kept in memory for that chat only, never saved or logged.
 - Big files cost more to ask about. **New chat** makes Fenix forget them.
 
+### Camera
+- **Camera** button: a live preview beside the chat. Hold something up and ask "what is this?" or "read this bill".
+- Video stays on your PC; one still is sent only when you ask. Nothing is recorded or saved.
+- "Track this phone": a red box follows it, worked out on your PC. Knows common things (phone, cup, bottle, remote, book,
+  laptop, person and more). "Stop tracking" removes it.
+- "Track my face": the box follows a face. It doesn't recognize who it is.
+- "Track these headphones": anything else is followed by how it looks (less steady if it turns or moves fast).
+- Uses your real webcam, not pretend ones such as OBS; pick another at the top and it's remembered.
+- "Open the camera and tell me what you see": Fenix turns it on, always with the preview on screen.
+- The camera turns off when you close the panel, minimize Fenix or ask him to.
+
+### Watching and recognizing (off until you switch it on)
+- In the camera panel, press Watch, then Learn my face. Each part has its own switch.
+- Greets you with today's calendar and reminders when you come back.
+- Sends a phone alert (Home Assistant app) when someone else is there and you aren't.
+- Hides the screen and locks the library after you've been away; money tools stay off until you press Show.
+- Runs on your PC. Your face is stored encrypted; no pictures are kept. It never unlocks anything.
+- Works only while the camera panel is open. A photo could fool it, and anyone can press Show.
+
 ### File library
 - **Library** button: encrypted copies of bills, pay stubs and documents. Keep your originals.
 - Locked with your own password; a security key such as a YubiKey can be added. Locks itself after 10 minutes.
@@ -162,6 +181,7 @@ deleting work on Roku's own screens only: apps such as YouTube treat backspace a
 another device; on the same PC it uses http://localhost:8123).
 
 ### Desktop app
+- The top bar only has New chat: ask Fenix for panels ("open the calendar"). Ctrl+E and Ctrl+` still work.
 
 * **Hide panel / Show panel** button: tuck away the side panel for a full-width chat (remembered).
 * Full-screen window with no title bar; Alt+F4 hides it to the tray, Ctrl+Alt+Space or the tray icon brings it back.
@@ -172,16 +192,19 @@ another device; on the same PC it uses http://localhost:8123).
 
 * Installs updates automatically from GitHub Releases when Fenix isn't in use (or tray → Restart to update).
 
-## Planned (not built yet)
-
-### Camera & object recognition
-- "What am I holding?", "What's on my desk?", "Read this label": Fenix looks through the webcam.
-- Camera on only when you ask, with a visible preview; nothing recorded or saved unless you say so.
-
-
 ## Version history
 
 ### Unreleased
+
+### v1.0.7 (2026-12-07)
+- Decluttered top bar: only New chat. Ask Fenix to open or close the camera, code editor, terminal, library,
+  calendar, artifacts or side panel, or to turn listening on or off. A small dot shows while he's listening.
+- Watching and recognizing: greet you, alert your phone about someone else, hide money when you're away (off by default).
+- Face tracking: "track my face".
+- Object tracking: "track this phone" puts a red box on it and follows it.
+- Ask Fenix to open or close the camera.
+- "Read this" copies text exactly as written, mistakes included.
+- Camera panel: show Fenix something and ask about it. The preview is not mirrored, so text reads normally.
 
 ### v1.0.6 (2026-12-07)
 - Encrypted file library, unlocked with a password or security key.

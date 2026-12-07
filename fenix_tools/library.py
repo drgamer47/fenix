@@ -104,7 +104,7 @@ def unlocked() -> bool:
 def _need() -> bytes:
     global _used
     if not unlocked():
-        raise ValueError("The library is locked. Unlock it with the Library button first.")
+        raise ValueError("The library is locked. Ask me to open the library, then unlock it there.")
     _used = time.time()
     return _key
 
@@ -317,7 +317,7 @@ def library_list(search: str = "") -> str:
         search: Only names containing these words; empty = all.
     """
     if not exists():
-        return "There's no library yet. The user can set one up with the Library button."
+        return "There's no library yet. The user can set one up in the library panel (open it with show_view)."
     words = re.findall(r"\w+", search.lower())
     items = [i for i in _index() if all(w in (i["name"] + " " + i["added"]).lower() for w in words)]
     if not items:

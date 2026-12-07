@@ -57,6 +57,7 @@ the calendar. Set up once by telling Fenix your pay rules.
 - If an app sends part of your earnings to the card automatically, tell Fenix the share once and it's counted.
 - "How much have I put toward the card?", "How much left until the minimum?", "What did I make dashing this week?".
 - A **Card payoff** box in the side panel. "Undo that" removes a mistake.
+- A card balance you entered by hand goes down as you log payments (interest and new charges aren't included).
 - Totals are what you've logged, not read from your card company.
 
 ### Bank & card linking (read-only)
@@ -68,6 +69,18 @@ the calendar. Set up once by telling Fenix your pay rules.
 - A linked card feeds **Card payoff** with its real balance, minimum, due date and payments.
 - Fenix can't move money. Bank data is encrypted on this PC, kept out of the log, and sent to Claude only to answer
   your questions. Needs your own free Plaid keys (tray → Setup & keys). Banks can report activity up to a day late.
+
+### Attaching files
+- Paperclip button, drag a file onto Fenix, or paste a screenshot. Up to five at a time.
+- Pictures, PDFs, Word, Excel, CSV, text and code. "What's due on this?", "Summarize this", "Add this date to my calendar".
+- Sent to Claude only when you press Send, kept in memory for that chat only, never saved or logged.
+- Big files cost more to ask about. **New chat** makes Fenix forget them.
+
+### File library
+- **Library** button: encrypted copies of bills, pay stubs and documents. Keep your originals.
+- Locked with your own password; a security key such as a YubiKey can be added. Locks itself after 10 minutes.
+- **Ask about** puts a file in the chat, or just ask ("what did my November pay stub say?") and allow it.
+- Forget the password with no key set up and the files cannot be recovered.
 
 ### Code editor
 - **Code** button or Ctrl+E: a panel beside the chat. **Open folder**, click a file, edit, Ctrl+S. Find with Ctrl+F.
@@ -165,16 +178,15 @@ another device; on the same PC it uses http://localhost:8123).
 - "What am I holding?", "What's on my desk?", "Read this label": Fenix looks through the webcam.
 - Camera on only when you ask, with a visible preview; nothing recorded or saved unless you say so.
 
-### File uploading
-- Add files by drag and drop or an attach button, then ask about them.
-- Photos and screenshots (describe, read the text), PDFs (summarize, find details), Word, Excel/CSV and code files.
-- Use what's in them: put a bill on the calendar, turn a table into a spreadsheet or artifact, read a pay stub.
-- To decide: size limits, whether Fenix keeps files and where, how to remove them, and keeping private documents
-  out of the log.
 
 ## Version history
 
 ### Unreleased
+
+### v1.0.6 (2026-12-07)
+- Encrypted file library, unlocked with a password or security key.
+- Attach files in the chat: pictures, PDFs, Word, Excel, CSV and text.
+- Fixed: logging a card payment now lowers a hand-entered card balance.
 
 ### v1.0.5 (2026-12-07)
 - Code editor beside the chat.

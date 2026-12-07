@@ -118,8 +118,8 @@ function createWindow() {
   win.loadURL(URL);
   win.once("ready-to-show", () => win.show());
   win.webContents.on("before-input-event", panelKeys);
-  win.webContents.on("did-finish-load", () => { layoutCss = null; if (termOpen || editOpen) layout(); });
-  win.on("resize", () => (termOpen || editOpen) && layout());
+  win.webContents.on("did-finish-load", () => { layoutCss = null; if (termOpen || editOpen || libOpen) layout(); });
+  win.on("resize", () => (termOpen || editOpen || libOpen) && layout());
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
   win.on("close", (e) => {  // closing hides to the tray so the hotkey keeps working; Quit is in the tray menu
     if (!quitting) { e.preventDefault(); win.hide(); }
@@ -128,7 +128,7 @@ function createWindow() {
 }
 
 // ---------- built-in terminal: its own view along the bottom, separate from the Fenix page ----------
-let termView = null, termOpen = false, editView = null, editOpen = false, layoutCss = null, editorDirty = false;
+let termView = null, termOpen = false, editView = null, editOpen = false, libView = null, libOpen = false, layoutCss = null, editorDirty = false;
 const files = require("./editor-main")(DATA_DIR);
 
 function panelKeys(event, input) {  // Ctrl+` shows the terminal, Ctrl+E the code editor
@@ -141,9 +141,10 @@ function panelKeys(event, input) {  // Ctrl+` shows the terminal, Ctrl+E the cod
 async function layout() {
   const { width, height } = win.getContentBounds();
   const th = termOpen ? Math.min(380, Math.round(height * 0.45)) : 0;
-  const ew = editOpen ? Math.max(480, Math.round(width * 0.55)) : 0;
+  const ew = editOpen || libOpen ? Math.max(480, Math.round(width * 0.55)) : 0;  // one side panel at a time
   if (termOpen) termView.setBounds({ x: 0, y: height - th, width, height: th });
   if (editOpen) editView.setBounds({ x: width - ew, y: 0, width: ew, height: height - th });
+  if (libOpen) libView.setBounds({ x: width - ew, y: 0, width: ew, height: height - th });
   let css = "";
   if (th) css += `html { overflow: hidden } body { height: calc(100vh - ${th}px) !important }`;
   if (ew) css += `html { overflow: hidden } body { width: calc(100vw - ${ew}px) !important; grid-template-columns: 1fr !important }
@@ -180,12 +181,22 @@ function toggleTerminal(open = !termOpen) {
 
 function toggleEditor(open = !editOpen) {
   if (!win || open === editOpen) return;
+  if (open) toggleLibrary(false);
   editView = editView || panelView("editor.html", "editor-preload.js");
   editOpen = open;
   setPanel(editView, open);
   tellBackend("api/editor", { visible: open }).catch(() => {});
 }
 
+function toggleLibrary(open = !libOpen) {
+  if (!win || open === libOpen) return;
+  if (open) toggleEditor(false);
+  libView = libView || panelView("library.html", "library-preload.js");
+  libOpen = open;
+  setPanel(libView, open);
+}
+
+const fromLibrary = (e) => libView && e.sender === libView.webContents;
 const fromEditor = (e) => editView && e.sender === editView.webContents;
 const fromMain = (e) => win && e.sender === win.webContents;
 
@@ -196,6 +207,28 @@ async function tellBackend(route, body) {
   if (!res.ok) throw new Error("Fenix isn't answering.");
   return res.json();
 }
+
+// ---------- the file library panel ----------
+ipcMain.on("library:toggle", (e, open) => {
+  if (fromLibrary(e) || fromMain(e)) toggleLibrary(typeof open === "boolean" ? open : undefined);
+});
+ipcMain.handle("library:call", async (e, q) => {
+  if (!fromLibrary(e)) throw new Error("not allowed");
+  const result = await tellBackend("api/library", q);
+  if (q.op === "export" && result.data) {
+    const where = await dialog.showSaveDialog(win, { title: "Save a copy", defaultPath: path.join(app.getPath("documents"), path.basename(result.name)) });
+    if (!where.canceled) fs.writeFileSync(where.filePath, Buffer.from(result.data, "base64"));
+    return {};
+  }
+  if (q.op === "ask" && !result.error) win.webContents.focus();
+  return result;
+});
+ipcMain.handle("library:add", async (e, { name, id, bytes }) => {
+  if (!fromLibrary(e)) throw new Error("not allowed");
+  const query = id ? "?id=" + encodeURIComponent(id) : "?name=" + encodeURIComponent(name);
+  const res = await fetch(URL + "api/library/add" + query, { method: "POST", headers: { "X-Fenix-Term": TERM_KEY }, body: Buffer.from(bytes) });
+  return res.ok ? res.json() : { error: "Fenix isn't answering." };
+});
 
 ipcMain.on("editor:toggle", (e, open) => {
   if (fromEditor(e) || fromMain(e)) toggleEditor(typeof open === "boolean" ? open : undefined);

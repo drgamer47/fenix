@@ -1,7 +1,7 @@
 {
   "name": "fenix",
   "productName": "Fenix",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Fenix personal assistant",
   "main": "main.js",
   "private": true,
@@ -40,7 +40,10 @@
       "editor.html",
       "editor.js",
       "editor-preload.js",
-      "editor-main.js"
+      "editor-main.js",
+      "library.html",
+      "library.js",
+      "library-preload.js"
     ],
     "extraResources": [
       {

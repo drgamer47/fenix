@@ -109,7 +109,8 @@ def _goal_lines(cfg: dict, entries: list) -> list[str]:
     lines = [f"Total sent to the card so far: ${total:,.2f}."]
     hand = bank.manual_account(cfg["last4"])
     if hand:
-        lines.append(f"Card balance ${hand['balance']:,.2f}, entered by hand on {hand['updated']} (not live).")
+        lines.append(f"Card balance ${hand['balance']:,.2f}: the figure typed in on {hand['updated']} less payments "
+                     "logged since. Not live, so interest and new charges are missing.")
     minimum = _minimum(cfg, entries)
     if minimum:
         due = events._date(cfg["minimum_date"])
@@ -133,6 +134,10 @@ def _add(app: str, date: str, earned: float, to_card: float) -> str:
     before = _minimum(cfg, store.load(LOG))
     entry = {"id": uuid.uuid4().hex[:8], "date": _day(date), "app": app, "earned": _cents(earned),
              "to_card": _cents(to_card)}
+    if entry["to_card"]:
+        off = bank.pay_manual(cfg["last4"], entry["to_card"], entry["date"])
+        if off is not None:
+            entry["off_balance"] = off
     store.update(LOG, lambda items: items.append(entry))
     entries = store.load(LOG)
     after = _minimum(cfg, entries)
@@ -190,6 +195,8 @@ def remove_card_entry(amount: float = -1, date: str = "") -> str:
     gone = store.update(LOG, remove)
     if not gone:
         return "Nothing logged matches that."
+    if "off_balance" in gone:
+        bank.unpay_manual(_settings()["last4"], gone["to_card"], gone["off_balance"])
     return "\n".join([f"Removed {gone['app']} on {gone['date']} (earned ${gone['earned']:,.2f}, "
                       f"${gone['to_card']:,.2f} to the card)."] + _goal_lines(_settings(), store.load(LOG)))
 

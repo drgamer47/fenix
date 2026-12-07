@@ -1,5 +1,5 @@
 """All Fenix tools in one place: the function, its JSON schema, and whether it needs approval."""
-from . import artifacts, bank, computer, dash, editor, events, flights, homeassistant, location, media, memory, reminders, terminal, schedules, screen, shifts, spreadsheets, watches, weather
+from . import artifacts, bank, computer, dash, editor, events, library, flights, homeassistant, location, media, memory, reminders, terminal, schedules, screen, shifts, spreadsheets, watches, weather
 
 
 def _is_website(target: str) -> bool:
@@ -229,6 +229,11 @@ TOOLS = {
                    _schema({"path": STR, "content": STR, "append": BOOL}, ["path", "content"]), True),
     "edit_file": (computer.edit_file, "Change part of an existing file. Prefer this to write_file for edits.",
                   _schema({"path": STR, "old_text": STR, "new_text": STR}, ["path", "old_text", "new_text"]), True),
+    "library_list": (library.library_list,
+                     "Find files in the user's encrypted library (bills, pay stubs and documents they saved to ask about).",
+                     _schema({"search": STR}), False),
+    "library_open": (library.library_open, "Read one file from the library.",
+                     _schema({"file": {**STR, "description": "Name or id from library_list"}}, ["file"]), True),
     "editor_status": (editor.editor_status,
                       "Which file is open in Fenix's code editor, what is highlighted and what is unsaved.", _schema({}), False),
     "run_command": (computer.run_command,

@@ -172,6 +172,14 @@
   }
   form #mic.rec { color: #fff; background: var(--bad); border-color: var(--bad); animation: recpulse 1s ease-in-out infinite; }
   form #mic.wait { opacity: .6; }
+  form #clip { flex: none; display: grid; place-items: center; width: 48px; padding: 0; background: var(--panel); color: var(--accent); border: 1px solid var(--line); border-radius: var(--radius); }
+  #files { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 8% 0; }
+  #files[hidden] { display: none; }
+  #files span { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 6px 3px 12px; font-size: 13px; }
+  #files span.bad { border-color: var(--bad); }
+  #files button { border: none; background: none; padding: 0 6px; }
+  body.dropping main { outline: 2px dashed var(--bad); outline-offset: -8px; }
+  .msg.user .sent { font-size: 12.5px; opacity: .8; margin-top: 4px; }
   @keyframes recpulse { 50% { box-shadow: 0 0 0 6px rgba(255, 107, 107, .25); } }
   .card label { display: block; color: var(--muted); font-size: 12px; margin: 8px 0 4px; }
   .card label:first-child { margin-top: 0; }
@@ -323,6 +331,7 @@
   <button id="listen" title="Fenix answers whenever you say &quot;Fenix&quot; or &quot;Captain&quot;. Speech is processed on this PC only."><span class="dot"></span><span id="listenLabel">Listening</span></button>
   <button id="calOpen" title="Your calendar">Calendar</button>
   <button id="artOpen" title="Things Fenix has built for you">Artifacts</button>
+  <button id="libOpen" title="Encrypted copies of your files" hidden>Library</button>
   <button id="codeOpen" title="Code editor (Ctrl+E)" hidden>Code</button>
   <button id="termOpen" title="PowerShell inside Fenix (Ctrl+`)" hidden>Terminal</button>
   <button id="newchat" title="Start a new conversation">New chat</button>
@@ -405,7 +414,12 @@
       </div>
     </div>
   </div>
+  <div id="files" hidden></div>
   <form id="form">
+    <input id="filePick" type="file" multiple hidden>
+    <button id="clip" type="button" title="Attach a file (or drag it onto Fenix)" aria-label="Attach a file">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>
+    </button>
     <button id="mic" type="button" title="Talk to Fenix (Ctrl+Space)" aria-label="Talk to Fenix">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
     </button>
@@ -477,7 +491,7 @@ const LABELS = {
   log_dash: "Logging your earnings", log_card_payment: "Logging a card payment", remove_card_entry: "Removing an entry",
   card_summary: "Checking your card progress", set_card_goals: "Saving card goals",
   set_manual_account: "Updating an account", remove_manual_account: "Removing an account",
-  edit_file: "Changing a file", editor_status: "Looking at your editor", terminal_output: "Reading the terminal",
+  library_list: "Searching your library", library_open: "Opening a library file", edit_file: "Changing a file", editor_status: "Looking at your editor", terminal_output: "Reading the terminal",
   bank_balances: "Checking your balances", bank_transactions: "Looking through transactions", set_low_balance_alert: "Setting an alert",
   create_artifact: "Building an artifact", update_artifact: "Changing an artifact", read_artifact: "Looking at an artifact",
   set_artifact_data: "Updating an artifact", show_artifact: "Opening an artifact",
@@ -586,6 +600,12 @@ function onEvent(ev) {
     add(div("tool" + (ev.declined ? " declined" : ""), esc(label + (detail ? ": " + detail : "") + note)));
   } else if (ev.type === "artifact") {
     if (Date.now() / 1000 < ev.expires) window.fenixArtifacts?.open(ev.id);
+  } else if (ev.type === "attached") {  // sent here from the library panel
+    if (Date.now() / 1000 < ev.expires && attached.length < 5) {
+      attached.push({ name: ev.name, id: ev.id, error: "", note: ev.note });
+      drawFiles();
+      input.focus();
+    }
   } else if (ev.type === "edited") {
     window.fenixDesktop?.edited?.(ev.path);
   } else if (ev.type === "terminal") {
@@ -601,7 +621,7 @@ function onEvent(ev) {
       : `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`;
     const details = Object.entries(ev.args).map(([k, v]) => show(k, v)).join("\n");
     const action = { run_command: "run a command", write_file: "write a file", open_item: "open something",
-      make_spreadsheet: "create a spreadsheet", edit_file: "change a file" }[ev.name] || `use ${ev.name}`;
+      make_spreadsheet: "create a spreadsheet", edit_file: "change a file", library_open: "open a file from your library" }[ev.name] || `use ${ev.name}`;
     box.innerHTML = `<h3>Fenix wants to ${esc(action)}</h3>
       <pre>${esc(details)}</pre>
       <div class="row"><button class="allow">Allow</button><button class="deny">Deny</button></div>`;
@@ -647,19 +667,96 @@ async function sendScreen(id) {
   await api("/api/screen", reply);
 }
 
+// ---------- attached files ----------
+let attached = [];  // { name, id, error, note }; id is empty while it is still being read
+
+function drawFiles() {
+  const box = $("files");
+  box.hidden = !attached.length;
+  box.textContent = "";
+  for (const f of attached) {
+    const chip = document.createElement("span");
+    chip.className = f.error ? "bad" : "";
+    chip.append(f.name + (f.error ? ": " + f.error : !f.id ? " (reading...)" : f.note ? " (" + f.note + ")" : ""));
+    const x = document.createElement("button");
+    x.type = "button"; x.textContent = "×"; x.title = "Remove";
+    x.onclick = () => { attached = attached.filter((a) => a !== f); drawFiles(); };
+    chip.append(x);
+    box.append(chip);
+  }
+}
+
+// Big photos are shrunk here: Claude doesn't need more detail than this to read them.
+async function fitImage(file) {
+  if (!/^image\/(png|jpeg|webp|bmp)$/.test(file.type)) return file;
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
+  if (scale === 1 && file.size < 3_500_000 && file.type !== "image/bmp") return file;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  const paint = canvas.getContext("2d");
+  paint.fillStyle = "#fff";
+  paint.fillRect(0, 0, canvas.width, canvas.height);
+  paint.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.88));
+}
+
+async function attach(list) {
+  for (const file of [...list]) {
+    if (attached.length >= 5) { add(div("msg error", "Five files at a time at most.")); break; }
+    const item = { name: file.name || "pasted picture.png", id: "", error: "", note: "" };
+    attached.push(item);
+    drawFiles();
+    try {
+      if (file.size > 40 * 1024 * 1024) throw new Error("too big");
+      const body = await fitImage(file);
+      const res = await fetch("/api/upload?name=" + encodeURIComponent(item.name), {
+        method: "POST", headers: { "X-Fenix-Token": TOKEN }, body });
+      const r = await res.json();
+      if (r.ok) Object.assign(item, { id: r.id, note: r.note }); else item.error = r.error;
+    } catch (e) {
+      item.error = e.message === "too big" ? "too big" : "couldn't be read";
+    }
+    drawFiles();
+  }
+  input.focus();
+}
+
+$("clip").onclick = () => $("filePick").click();
+$("filePick").onchange = (e) => { attach(e.target.files); e.target.value = ""; };
+const hasFiles = (e) => e.dataTransfer?.types.includes("Files");
+window.addEventListener("dragover", (e) => { if (hasFiles(e)) { e.preventDefault(); document.body.classList.add("dropping"); } });
+window.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+window.addEventListener("drop", (e) => {
+  document.body.classList.remove("dropping");
+  if (hasFiles(e)) { e.preventDefault(); attach(e.dataTransfer.files); }  // never let the window open the file itself
+});
+input.addEventListener("paste", (e) => {  // a copied screenshot or file
+  if (e.clipboardData.files.length) { e.preventDefault(); attach(e.clipboardData.files); }
+});
+
 async function ask(text, fromVoice = false) {
   text = text.trim();
-  if (!text || busy) return;
+  const files = attached.filter((f) => f.id);
+  if ((!text && !files.length) || busy) return;
+  if (attached.some((f) => !f.id && !f.error)) {  // still reading; send in a moment
+    setTimeout(() => ask(text, fromVoice), 300);
+    return;
+  }
+  text = text || "Take a look at this and tell me what it is.";
   lastWasVoice = fromVoice;
   stopSpeaking();
-  add(div("msg user", esc(text)));
+  add(div("msg user", esc(text) + (files.length ? `<div class="sent">Attached: ${files.map((f) => esc(f.name)).join(", ")}</div>` : "")));
   input.value = ""; autosize();
+  attached = []; drawFiles();
   setBusy(true);
   await window.fenixArtifacts?.flush();
-  const r = await api("/api/chat", { text }).catch(() => ({ ok: false }));
+  const r = await api("/api/chat", { text, files: files.map((f) => f.id) }).catch(() => ({ ok: false }));
   if (!r.ok) {
     onEvent({ type: "error", text: r.error === "busy"
       ? "Fenix is still finishing the previous request. Press Stop, or wait a moment and try again."
+      : r.error === "files" ? "Those files are no longer loaded. Attach them again."
       : "Fenix isn't responding. Close this window and reopen Fenix." });
     setBusy(false);
   }
@@ -688,6 +785,7 @@ document.querySelectorAll(".chips button").forEach(b => b.onclick = () => ask(b.
 $("newchat").onclick = async () => {
   if (busy) return;
   await api("/api/reset", {});
+  attached = []; drawFiles();
   log.innerHTML = ""; add(div("msg fenix", "<p>Fresh start. What can I do for you?</p>"));
 };
 
@@ -1083,6 +1181,10 @@ refreshLists();
 setInterval(refreshLists, 30000);
 
 window.fenixApi = api;
+if (window.fenixDesktop?.library) {
+  $("libOpen").hidden = false;
+  $("libOpen").onclick = () => window.fenixDesktop.library();
+}
 if (window.fenixDesktop?.editor) {
   $("codeOpen").hidden = false;
   $("codeOpen").onclick = () => window.fenixDesktop.editor();

@@ -5,6 +5,7 @@ Two ways to run:
 - From source:  .venv\\Scripts\\pythonw.exe app.py  opens an Edge app window and shuts down
   shortly after that window is closed.
 """
+import base64
 import hashlib
 import json
 import logging
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
@@ -152,6 +154,7 @@ class State:
         self.busy = threading.Lock()
         self.approvals: dict[str, dict] = {}
         self.captures: dict[str, dict] = {}  # screenshots being waited for
+        self.uploads: dict[str, dict] = {}  # files attached but not sent yet; in memory only
         self.last_ping = time.time()
         self.status_cache: dict = {"at": 0, "value": None}
         self.radar_cache: dict = {"at": 0, "value": None}
@@ -178,7 +181,8 @@ class State:
         approval_id = uuid.uuid4().hex
         waiter = {"event": threading.Event(), "allow": False}
         self.approvals[approval_id] = waiter
-        self.events.put({"type": "approval", "id": approval_id, "name": name, "args": args})
+        self.events.put({"type": "approval", "id": approval_id, "name": name, "args": args,
+                         **({"private": True} if self.fenix.private else {})})
         waiter["event"].wait(timeout=300)  # no answer in 5 minutes = declined
         self.approvals.pop(approval_id, None)
         return waiter["allow"]
@@ -196,13 +200,13 @@ class State:
             raise RuntimeError(waiter["error"] or "The Fenix window didn't send a screenshot in time.")
         return waiter["image"]
 
-    def chat(self, text: str) -> None:
+    def chat(self, text: str, files: list = ()) -> None:
         with self.busy:
             try:
                 self.ready.wait(60)
                 from fenix_tools import bank
-                logging.info("turn start: %s", "(private)" if self.fenix.private or bank.configured() else text[:200])
-                self.fenix.ask(text)
+                logging.info("turn start: %s", "(private)" if files or self.fenix.private or bank.configured() else text[:200])
+                self.fenix.ask(text, files)
             except Exception:
                 logging.exception("turn crashed")
                 self.events.put({"type": "error", "text": "Something went wrong; details are in fenix.log."})
@@ -449,6 +453,8 @@ class Handler(BaseHTTPRequestHandler):
         given = self.headers.get("X-Fenix-Term", "")
         if not key or self.headers.get("Host") != f"{HOST}:{PORT}" or not secrets.compare_digest(given.encode(), key.encode()):
             return self._json({"error": "forbidden"}, 403)
+        if self.path.startswith("/api/library"):
+            return self._library()
         from fenix_tools import editor, terminal
         data = self._body()
         if self.path == "/api/editor":
@@ -463,8 +469,54 @@ class Handler(BaseHTTPRequestHandler):
             logging.warning("terminal request failed: %s", type(e).__name__)
             self._json({"error": str(e)}, 500)
 
+    def _library(self):
+        """The library panel (its key already checked). Passwords and file contents are never logged."""
+        from fenix_tools import attachments, library
+        route, _, query = self.path.partition("?")
+        try:
+            if route == "/api/library/add":
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > library.MAX_FILE:
+                    self.close_connection = True
+                    return self._json({"error": "That file is too big for the library (25 MB at most)."})
+                wanted = urllib.parse.parse_qs(query)
+                body = self.rfile.read(n)
+                if "id" in wanted:
+                    library.add_small(wanted["id"][0], body)
+                    return self._json({})
+                return self._json({"id": library.add(wanted.get("name", ["file"])[0], body)["id"]})
+            data = self._body()
+            op, file_id = data.get("op"), str(data.get("id", ""))
+            if op == "state":
+                return self._json(library.state())
+            if op == "ask":
+                prepared = attachments.prepare(*library.read(file_id, for_claude=True))
+                upload_id = uuid.uuid4().hex
+                STATE.uploads[upload_id] = prepared
+                STATE.events.put({"type": "attached", "id": upload_id, "name": prepared["name"],
+                                  "note": prepared["note"], "expires": time.time() + 30, "private": True})
+                return self._json({})
+            if op == "export":
+                name, content = library.read(file_id)
+                return self._json({"name": name, "data": base64.b64encode(content).decode()})
+            actions = {
+                "create": lambda: library.create(str(data.get("password", ""))),
+                "unlock": lambda: library.unlock(str(data.get("password", ""))),
+                "change_password": lambda: library.change_password(str(data.get("password", ""))),
+                "lock": library.lock, "remove": lambda: library.remove(file_id),
+                "key_add": lambda: library.add_security_key(bool(data.get("pin"))),
+                "key_unlock": library.unlock_with_key, "key_remove": library.remove_security_keys,
+            }
+            actions[op]()
+            self._json({})
+        except ValueError as e:
+            self._json({"error": str(e)})
+        except Exception as e:
+            logging.warning("library request failed: %s", type(e).__name__)
+            self._json({"error": "That didn't work."})
+
     def do_POST(self):
-        if self.path in ("/api/terminal", "/api/editor"):
+        if self.path.partition("?")[0] in ("/api/terminal", "/api/editor", "/api/library", "/api/library/add"):
             return self._terminal()
         if not self._allowed(True):
             return
@@ -483,6 +535,22 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 logging.exception("transcription failed")
                 return self._json({"ok": False, "error": f"Speech recognition failed: {e}"}, 500)
+        if route == "/api/upload":  # body: one attached file
+            from fenix_tools import attachments
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > attachments.MAX_BYTES:
+                self.close_connection = True
+                return self._json({"ok": False, "error": "That file is too big (12 MB at most)."}, 413)
+            try:
+                name = urllib.parse.parse_qs(query).get("name", ["file"])[0]
+                prepared = attachments.prepare(name, self.rfile.read(n))
+            except ValueError as e:
+                return self._json({"ok": False, "error": str(e)}, 400)
+            upload_id = uuid.uuid4().hex
+            STATE.uploads[upload_id] = prepared
+            while len(STATE.uploads) > 8:  # forget the oldest unsent ones
+                STATE.uploads.pop(next(iter(STATE.uploads)))
+            return self._json({"ok": True, "id": upload_id, "name": prepared["name"], "note": prepared["note"]})
         data = self._body()
         if self.path == "/api/tts":  # Fenix's spoken voice: text in, MP3 out
             text = (data.get("text") or "").strip()[:5000]
@@ -506,7 +574,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "empty"}, 400)
             if STATE.busy.locked():
                 return self._json({"ok": False, "error": "busy"}, 409)
-            threading.Thread(target=STATE.chat, args=(text,), daemon=True).start()
+            wanted = [str(i) for i in (data.get("files") or [])][:5]
+            if any(i not in STATE.uploads for i in wanted):
+                return self._json({"ok": False, "error": "files"}, 400)
+            files = [STATE.uploads.pop(i) for i in wanted]
+            threading.Thread(target=STATE.chat, args=(text, files), daemon=True).start()
             self._json({"ok": True})
         elif self.path == "/api/approve":
             waiter = STATE.approvals.get(data.get("id"))

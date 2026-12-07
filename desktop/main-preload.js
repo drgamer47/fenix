@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld("fenixDesktop", {
   captureScreen: () => ipcRenderer.invoke("screen:capture"),
   terminal: (open) => ipcRenderer.send("terminal:toggle", open),  // only shows or hides it
   editor: (open) => ipcRenderer.send("editor:toggle", open),  // only shows or hides it
+  library: (open) => ipcRenderer.send("library:toggle", open),  // only shows or hides it
   edited: (file) => ipcRenderer.send("editor:edited", file),
 });

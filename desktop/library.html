@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Fenix library</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #100b08; color: #f6ece2;
+               font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; border-left: 2px solid #ff8a3d; box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #160f0b; border-bottom: 1px solid #3a251a; }
+  header strong { flex: 1; letter-spacing: .1em; color: #ffb35c; font-size: 12px; }
+  main { flex: 1; overflow: auto; padding: 16px 18px; }
+  main.dropping { outline: 2px dashed #ff8a3d; outline-offset: -8px; }
+  section { display: none; max-width: 640px; }
+  section.on { display: block; }
+  p, li { color: #cbb7a5; }
+  h3 { margin: 22px 0 6px; font-size: 13px; color: #ffb35c; letter-spacing: .06em; }
+  button { font: inherit; color: #f6ece2; background: transparent; border: 1px solid #3a251a; border-radius: 8px;
+           padding: 4px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #ff8a3d; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.main { background: linear-gradient(135deg, #ffc94d, #ff6a2b); color: #2a0c00; border: none; font-weight: 700; }
+  input { font: inherit; color: #f6ece2; background: #1b120d; border: 1px solid #3a251a; border-radius: 8px;
+          padding: 6px 10px; box-sizing: border-box; width: 100%; margin-bottom: 8px; }
+  input:focus { outline: none; border-color: #ff8a3d; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .file { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #2a1b13; }
+  .file .name { flex: 1 1 200px; overflow-wrap: anywhere; }
+  .file small { display: block; color: #8a7565; }
+  #status { padding: 6px 14px; min-height: 20px; font-size: 13px; background: #160f0b; border-top: 1px solid #3a251a; color: #cbb7a5; }
+  #status.bad { color: #ff7b6b; }
+</style>
+</head>
+<body>
+  <header><strong>LIBRARY</strong><button id="lock" hidden>Lock</button><button id="close">Hide</button></header>
+  <main id="main">
+    <section id="setup">
+      <p>Keep encrypted copies of files such as bills and pay stubs, and ask Fenix about them later.</p>
+      <ul>
+        <li><b>Keep your originals.</b> This only holds copies.</li>
+        <li>Choose a long password you won't forget, such as a short sentence. <b>If you lose it, nobody can recover the files.</b></li>
+      </ul>
+      <form id="createForm">
+        <input id="new1" type="password" placeholder="New password (12 characters or more)" autocomplete="off">
+        <input id="new2" type="password" placeholder="Type it again" autocomplete="off">
+        <button class="main">Create library</button>
+      </form>
+    </section>
+    <section id="locked">
+      <form id="unlockForm">
+        <input id="password" type="password" placeholder="Library password" autocomplete="off">
+        <div class="row"><button class="main">Unlock</button><button type="button" id="keyUnlock" hidden>Unlock with security key</button></div>
+      </form>
+    </section>
+    <section id="open">
+      <div class="row"><button class="main" id="addButton">Add files</button><span>or drag them here</span></div>
+      <input id="pick" type="file" multiple hidden>
+      <p>Copies only: your originals stay where they are.</p>
+      <input id="search" placeholder="Search by name or date">
+      <div id="list"></div>
+
+      <h3>SECURITY KEY</h3>
+      <p id="keyState"></p>
+      <p id="keyHelp">A security key such as a YubiKey can unlock the library instead of typing the password. Nothing is stored on the key.
+        <b>If Windows asks you to create a new PIN, press Cancel</b>, then use "touch only".</p>
+      <div class="row">
+        <button id="keyPin">Add key (PIN and touch)</button>
+        <button id="keyTouch" title="Anyone holding the key can unlock without a PIN">Add key (touch only)</button>
+        <button id="keyRemove">Stop using the key</button>
+      </div>
+
+      <h3>PASSWORD</h3>
+      <form id="changeForm">
+        <input id="change1" type="password" placeholder="New password" autocomplete="off">
+        <input id="change2" type="password" placeholder="Type it again" autocomplete="off">
+        <button>Change password</button>
+      </form>
+    </section>
+  </main>
+  <div id="status"></div>
+  <script src="library.js"></script>
+</body>
+</html>

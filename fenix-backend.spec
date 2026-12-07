@@ -9,11 +9,11 @@ hiddenimports = ["agent", "voice", "fenix_tools.computer", "fenix_tools.flights"
                  "fenix_tools.schedules", "fenix_tools.weather", "fenix_tools.registry", "fenix_tools.config",
                  "fenix_tools.store", "fenix_tools.memory", "fenix_tools.reminders", "fenix_tools.media",
                  "fenix_tools.watches", "fenix_tools.homeassistant",
-                 "fenix_tools.screen", "fenix_tools.events", "fenix_tools.shifts", "fenix_tools.spreadsheets", "fenix_tools.artifacts", "fenix_tools.dash", "fenix_tools.bank", "fenix_tools.terminal", "fenix_tools.editor"]
+                 "fenix_tools.screen", "fenix_tools.events", "fenix_tools.shifts", "fenix_tools.spreadsheets", "fenix_tools.artifacts", "fenix_tools.dash", "fenix_tools.bank", "fenix_tools.terminal", "fenix_tools.editor", "fenix_tools.attachments", "fenix_tools.library"]
 
 # Packages with native libraries or data files PyInstaller can't discover on its own.
 for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av", "edge_tts", "anthropic",
-            "pycaw", "comtypes", "winrt", "openpyxl", "winpty"):
+            "pycaw", "comtypes", "winrt", "openpyxl", "winpty", "fido2", "cryptography"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hiddenimports += h
 datas += collect_data_files("certifi")

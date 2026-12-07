@@ -298,6 +298,35 @@ def manual_account(last4: str) -> dict | None:
     return next((m for m in _manual() if m["mask"] == last4), None)
 
 
+def pay_manual(last4: str, amount: float, date: str) -> str | None:
+    """Take a logged payment off a hand-kept card balance. Returns which hand entry it came off, or None.
+
+    A payment dated before the balance was typed in is already part of it.
+    """
+    if not manual_account(last4):
+        return None
+
+    def apply(d):
+        m = next((m for m in d.get("manual", []) if m["mask"] == last4 and m["owed"]), None)
+        if not m or date < m["updated"]:
+            return None
+        m["balance"] = round(m["balance"] - amount, 2)
+        return m.get("set", "")
+    return _change(apply)
+
+
+def unpay_manual(last4: str, amount: float, entry: str) -> None:
+    """Put a removed payment back, unless the balance has been typed in again since."""
+    if not manual_account(last4):
+        return
+
+    def apply(d):
+        for m in d.get("manual", []):
+            if m["mask"] == last4 and m.get("set", "") == entry:
+                m["balance"] = round(m["balance"] + amount, 2)
+    _change(apply)
+
+
 def set_manual_account(last4: str, balance: float, bank_name: str = "", name: str = "", owed: bool = True) -> str:
     """Add or update an account the user keeps by hand.
 
@@ -320,7 +349,8 @@ def set_manual_account(last4: str, balance: float, bank_name: str = "", name: st
         if not old and not bank_name:
             return "Which bank is it?"
         new = {**(old or {"mask": last4, "bank": bank_name, "name": name or "Account", "owed": owed}),
-               "balance": round(float(balance), 2), "updated": datetime.date.today().isoformat()}
+               "balance": round(float(balance), 2), "updated": datetime.date.today().isoformat(),
+               "set": os.urandom(4).hex()}  # which hand entry this is, for undoing payments
         if bank_name:
             new["bank"] = bank_name
         if name:

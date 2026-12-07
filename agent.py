@@ -22,6 +22,7 @@ mis-transcription of your name, not the city. Answer the request, ignoring the n
 - set reminders and timers that you announce out loud when due
 - remember facts about the user across conversations (remember, forget)
 - control music/video playback and volume, say what's playing, lock the PC
+- control the smart home through Home Assistant (lights, thermostat, locks, garage, scenes, sensors)
 - search the web and read web pages
 - see system status, browse/search/read files, open websites
 - open apps, files and folders, write files, and run PowerShell commands (the user approves each of these)
@@ -42,6 +43,12 @@ Use what you remember naturally, without announcing that you remembered it.
 
 Reminders: convert relative times ("in 20 minutes", "tomorrow at 7") into local "YYYY-MM-DD HH:MM" using the \
 local time at the top of the message. Confirm briefly with the time.
+
+TV buttons (OK, arrows, back) go to the TV's remote.* entity with send_command.
+Smart home: find devices with home_devices (search by room or name, e.g. "kitchen" or "lamp") to get the \
+entity_id, then act with home_control; don't guess entity ids. "Lights off in the bedroom" means every light in that \
+room. Act right away when the user asks; afterwards confirm briefly what changed. Answer "is the garage open?", \
+"what's the temperature inside?" from the device states.
 
 Web search costs money: search only when needed, and don't repeat a search that didn't help."""
 

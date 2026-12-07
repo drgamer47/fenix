@@ -56,10 +56,21 @@ Ctrl+Alt+Space), or type.
 - Write files and run PowerShell commands, each approved by you.
 - Web search and reading web pages.
 
+### Smart home (Home Assistant)
+- "Turn off the bedroom lights", "Set the kitchen light to 40%", "Make the living room lamp blue".
+- "Set the thermostat to 70", "What's the temperature inside?", "Is the garage open?", "Close the garage".
+- **TV remote** (Roku): "Press OK on the TV", "Go right twice, then select", "Go back".
+  "Open YouTube and press OK" waits for the app to load before pressing.
+- "Lock the front door", "Activate movie night", "Start the vacuum", "What's on in the house?".
+- Acts immediately when you ask (no approval prompts). Finds devices by room or name.
+- Set up once: tray icon → Setup & keys → a long-lived access token (plus the address if Home Assistant runs on
+  another device; on the same PC it uses http://localhost:8123).
+
 ### Desktop app
+- **Hide panel / Show panel** button: tuck away the side panel for a full-width chat (remembered).
 - Full-screen window with no title bar; Alt+F4 hides it to the tray, Ctrl+Alt+Space or the tray icon brings it back.
 - Lives in the system tray; optional start with Windows.
-- Setup screen for API keys (encrypted with your Windows account).
+- Setup screen for API keys and Home Assistant (encrypted with your Windows account).
 
 ### Updates
 - Installs updates automatically from GitHub Releases when Fenix isn't in use (or tray → Restart to update).
@@ -67,6 +78,14 @@ Ctrl+Alt+Space), or type.
 ## Version history
 
 ### Unreleased
+
+### v1.0.4 (2026-12-06)
+- The side panel can be hidden and shown.
+- The message box no longer shows a scrollbar unless your text is longer than the box.
+- TV remote buttons: up, down, left, right, OK, back and home on a Roku TV through Home Assistant.
+- Home Assistant: control lights, thermostat, locks, garage, scenes and more by voice or text, and ask about
+  sensors and device states. Set up in tray → Setup & keys (address + long-lived access token, stored encrypted).
+  If Home Assistant runs on the same PC, leave the address empty (uses http://localhost:8123).
 
 ### v1.0.3 (2026-12-06)
 - Wake words: Fenix answers whenever "Fenix" or "Captain" is said; "Hey Fenix" alone chimes and waits for the question.

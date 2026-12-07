@@ -1,5 +1,5 @@
 """All Fenix tools in one place: the function, its JSON schema, and whether it needs approval."""
-from . import computer, flights, location, media, memory, reminders, schedules, watches, weather
+from . import computer, flights, homeassistant, location, media, memory, reminders, schedules, watches, weather
 
 
 def _is_website(target: str) -> bool:
@@ -89,6 +89,25 @@ TOOLS = {
                    _schema({"percent": {**INT, "description": "0-100"}}, ["percent"]), False),
     "now_playing": (media.now_playing, "What music/video is playing now, and the current volume.", _schema({}), False),
     "lock_pc": (media.lock_pc, "Lock the PC (Windows sign-in screen).", _schema({}), False),
+    # Home Assistant: the user chose no approval prompts here ("if I say the word, it can happen").
+    "home_devices": (homeassistant.home_devices,
+                     "List the user's smart home devices from Home Assistant (lights, switches, thermostats, locks, "
+                     "covers, sensors, media players, scenes...) with state and room. Search by room or name to find "
+                     "the entity_id before controlling something.",
+                     _schema({"search": {**STR, "description": "Words to match in name/room, e.g. 'kitchen light'"},
+                              "kind": {**STR, "description": "Entity type, e.g. light, climate, sensor; empty = all"}}),
+                     False),
+    "home_state": (homeassistant.home_state, "Full details and attributes of one Home Assistant entity.",
+                   _schema({"entity_id": STR}, ["entity_id"]), False),
+    "home_control": (homeassistant.home_control,
+                     "Control a Home Assistant entity by calling a service: turn_on/turn_off/toggle, brightness and "
+                     "colour (light.turn_on with data), set_temperature/set_hvac_mode (climate), open_cover/"
+                     "close_cover, lock/unlock, media controls, scenes and scripts (turn_on), vacuum start, etc.",
+                     _schema({"entity_id": {**STR, "description": "e.g. light.kitchen"},
+                              "service": {**STR, "description": "e.g. turn_on, turn_off, toggle, set_temperature"},
+                              "data_json": {**STR, "description": "Optional JSON service data, e.g. {\"brightness_pct\": 40}; '' if none"}},
+                             ["entity_id", "service", "data_json"]), False),
+    "home_status": (homeassistant.home_status, "Check the connection to Home Assistant.", _schema({}), False),
     "system_info": (computer.system_info, "Local time, OS, uptime and free disk space.", _schema({}), False),
     "list_directory": (computer.list_directory, "List files and folders in a directory. Supports ~.",
                        _schema({"path": STR}), False),
@@ -111,7 +130,7 @@ TOOLS = {
 # so this is reserved for tools that act on the PC or take structured input; simple lookups don't need it.
 STRICT = {"run_command", "write_file", "open_item", "set_reminder", "cancel_reminder", "watch_flight", "watch_sky",
           "cancel_watch", "remember", "forget", "media", "set_volume", "track_flight", "airport_schedule",
-          "airport_activity", "get_weather", "flights_nearby"}
+          "home_control", "get_weather", "flights_nearby"}
 assert len(STRICT) <= 20, "the Claude API allows at most 20 strict tools"
 
 

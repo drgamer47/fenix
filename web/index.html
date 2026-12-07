@@ -129,6 +129,7 @@
   textarea {
     flex: 1; resize: none; font: inherit; font-size: 15px; color: var(--text); background: var(--panel);
     border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 15px; max-height: 180px;
+    overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
     transition: border-color .15s, box-shadow .15s;
   }
   textarea:focus, textarea:focus-visible { outline: none; border-color: rgba(255, 138, 61, .7); box-shadow: 0 0 0 3px rgba(255, 120, 40, .14); }
@@ -153,6 +154,7 @@
   .card .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
 
   aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 18px; }
+  aside, #log { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   aside h2 {
     font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: #d9935f;
     margin: 0 0 8px; font-weight: 600;
@@ -208,7 +210,9 @@
   .item .when { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
   .item button { flex: none; padding: 0 7px; font-size: 13px; line-height: 20px; color: var(--muted); background: none; }
 
-  @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside { display: none; } }
+  body.no-panel { grid-template-columns: 1fr; }
+  body.no-panel aside { display: none; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside, #panelToggle { display: none; } }
 </style>
 </head>
 <body>
@@ -246,6 +250,7 @@
   <div class="spacer"></div>
   <button id="listen" title="Fenix answers whenever you say &quot;Fenix&quot; or &quot;Captain&quot;. Speech is processed on this PC only."><span class="dot"></span><span id="listenLabel">Listening</span></button>
   <button id="newchat" title="Start a new conversation">New chat</button>
+  <button id="panelToggle" title="Hide or show the side panel (radar, reminders, weather)">Hide panel</button>
 </header>
 
 <main>
@@ -310,6 +315,8 @@ const LABELS = {
   cancel_watch: "Stopping a watch", remember: "Remembering", forget: "Forgetting", set_reminder: "Setting a reminder",
   list_reminders: "Checking reminders", cancel_reminder: "Cancelling a reminder", media: "Media",
   set_volume: "Setting volume", now_playing: "Checking what's playing", lock_pc: "Locking the PC",
+  home_devices: "Checking the house", home_state: "Checking a device", home_control: "Home control",
+  home_status: "Checking Home Assistant",
 };
 
 async function api(path, body) {
@@ -441,7 +448,12 @@ async function ask(text, fromVoice = false) {
   }
 }
 
-function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; }
+function autosize() {
+  input.style.height = "auto";
+  const needed = input.scrollHeight + input.offsetHeight - input.clientHeight;  // + borders
+  input.style.height = Math.min(needed, 180) + "px";
+  input.style.overflowY = needed > 180 ? "auto" : "hidden";
+}
 input.addEventListener("input", autosize);
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input.value); }
@@ -913,6 +925,16 @@ $("radarExpand").onclick = () => setRadarExpanded(!radarEl.classList.contains("e
 $("radarClose").onclick = () => setRadarExpanded(false);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && radarEl.classList.contains("expanded")) setRadarExpanded(false); });
 document.addEventListener("visibilitychange", refreshRadar);
+
+// Side panel: hidden or shown, remembered between starts
+function setPanel(show) {
+  document.body.classList.toggle("no-panel", !show);
+  $("panelToggle").textContent = show ? "Hide panel" : "Show panel";
+  localStorage.setItem("fenixPanel", show ? "on" : "off");
+  setRadarExpanded(false);  // also redraws the map at its new size
+}
+$("panelToggle").onclick = () => setPanel(document.body.classList.contains("no-panel"));
+setPanel(localStorage.getItem("fenixPanel") !== "off");
 refreshRadar();
 setInterval(refreshRadar, 5000);
 </script>

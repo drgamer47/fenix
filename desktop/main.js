@@ -48,6 +48,8 @@ function startBackend() {
   const env = { ...process.env, FENIX_DATA_DIR: DATA_DIR, FENIX_PARENT_PID: String(process.pid) };
   if (keys.anthropic) env.ANTHROPIC_API_KEY = keys.anthropic;
   if (keys.aerodatabox) env.AERODATABOX_API_KEY = keys.aerodatabox;
+  if (keys.haUrl) env.HA_URL = keys.haUrl;
+  if (keys.haToken) env.HA_TOKEN = keys.haToken;
   const { cmd, args } = backendCommand();
   backend = spawn(cmd, args, { env, windowsHide: true, stdio: "ignore" });
   backend.on("exit", (code) => {
@@ -168,7 +170,7 @@ function showWindow() {
 function openSettings() {
   if (settingsWin) { settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({
-    width: 520, height: 560, resizable: false, title: "Fenix setup", icon: ICON, backgroundColor: "#0e0907",
+    width: 540, height: 760, resizable: false, title: "Fenix setup", icon: ICON, backgroundColor: "#0e0907",
     autoHideMenuBar: true, parent: win || undefined,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true },
   });
@@ -180,10 +182,11 @@ function openSettings() {
 ipcMain.handle("settings:get", async () => {
   const keys = loadKeys();
   let status = {};
-  try { status = await getJSON("api/setup"); } catch {}
+  try { status = await getJSON("api/setup?check_ha=1", 12000); } catch {}
   return {
     hasAnthropic: !!keys.anthropic, hasAerodatabox: !!keys.aerodatabox,
     claudeReady: !!status.claude, dataDir: DATA_DIR,
+    haUrl: keys.haUrl || "", homeAssistant: status.home_assistant,
     startWithWindows: app.getLoginItemSettings().openAtLogin,
   };
 });
@@ -191,6 +194,8 @@ ipcMain.handle("settings:save", async (_e, form) => {
   const keys = loadKeys();
   if (form.anthropic !== undefined) keys.anthropic = form.anthropic.trim();
   if (form.aerodatabox !== undefined) keys.aerodatabox = form.aerodatabox.trim();
+  if (form.haUrl !== undefined) keys.haUrl = form.haUrl.trim();
+  if (form.haToken !== undefined) keys.haToken = form.haToken.trim();
   saveKeys(keys);
   app.setLoginItemSettings({ openAtLogin: !!form.startWithWindows });
   await restartBackend();

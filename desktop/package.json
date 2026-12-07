@@ -1,7 +1,7 @@
 {
   "name": "fenix",
   "productName": "Fenix",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Fenix personal assistant",
   "main": "main.js",
   "private": true,

@@ -15,9 +15,9 @@
   label { display: block; font-weight: 600; margin: 16px 0 6px; }
   .help { color: var(--muted); font-size: 12.5px; margin-top: 5px; line-height: 1.45; }
   .help a { color: var(--accent); }
-  input[type=password] { width: 100%; padding: 9px 11px; font: inherit; color: var(--text); background: var(--panel);
+  input[type=password], input[type=text] { width: 100%; padding: 9px 11px; font: inherit; color: var(--text); background: var(--panel);
     border: 1px solid var(--line); border-radius: 9px; }
-  input[type=password]:focus { outline: none; border-color: var(--accent); }
+  input[type=password]:focus, input[type=text]:focus { outline: none; border-color: var(--accent); }
   .status { font-size: 12.5px; margin-left: 6px; font-weight: 400; }
   .ok { color: var(--ok); } .missing { color: var(--bad); }
   .row { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
@@ -41,6 +41,12 @@
   <input id="aerodatabox" type="password" placeholder="optional" autocomplete="off">
   <div class="help">Your RapidAPI key from <a href="https://rapidapi.com/aedbx-aedbx/api/aerodatabox" target="_blank">rapidapi.com/aedbx-aedbx/api/aerodatabox</a> (free Basic plan).</div>
 
+  <label for="haUrl">Home Assistant address <span id="haStatus" class="status"></span></label>
+  <input id="haUrl" type="text" placeholder="leave empty if Home Assistant runs on this PC (http://localhost:8123)" autocomplete="off">
+  <label for="haToken" style="margin-top:10px">Home Assistant access token</label>
+  <input id="haToken" type="password" placeholder="long-lived access token" autocomplete="off">
+  <div class="help">In Home Assistant: click your name (bottom left) &rarr; Security &rarr; Long-lived access tokens &rarr; Create token.</div>
+
   <div class="row"><input id="startup" type="checkbox"><label for="startup" style="margin:0;font-weight:400">Start Fenix when Windows starts</label></div>
 
   <div class="actions">
@@ -57,14 +63,19 @@
     $("adbStatus").textContent = s.hasAerodatabox ? "✓ saved" : "";
     $("adbStatus").className = "status ok";
     $("startup").checked = s.startWithWindows;
+    $("haUrl").value = s.haUrl || "";
+    $("haStatus").textContent = s.homeAssistant === true ? "✓ connected" : s.homeAssistant ? "✗ " + s.homeAssistant : "";
+    $("haStatus").className = "status " + (s.homeAssistant === true ? "ok" : "missing");
   }
   $("save").onclick = async () => {
     $("save").disabled = true; $("save").textContent = "Saving...";
     const form = { startWithWindows: $("startup").checked };
     if ($("anthropic").value.trim()) form.anthropic = $("anthropic").value;
     if ($("aerodatabox").value.trim()) form.aerodatabox = $("aerodatabox").value;
+    form.haUrl = $("haUrl").value;
+    if ($("haToken").value.trim()) form.haToken = $("haToken").value;
     await window.fenixSettings.save(form);
-    $("anthropic").value = ""; $("aerodatabox").value = "";
+    $("anthropic").value = ""; $("aerodatabox").value = ""; $("haToken").value = "";
     $("save").disabled = false; $("save").textContent = "Saved ✓";
     setTimeout(() => ($("save").textContent = "Save"), 1500);
     load();

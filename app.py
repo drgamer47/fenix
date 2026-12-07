@@ -374,11 +374,19 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/version":
             if self._allowed(False):
                 self._json({"version": CODE_VERSION})
-        elif self.path == "/api/setup":  # used by the desktop app to decide whether to show the key setup screen
+        elif self.path.split("?")[0] == "/api/setup":  # used by the desktop app (first-run check, setup screen)
             if self._allowed(False):
+                from fenix_tools import homeassistant
+                ha = None  # None = not set up, True = connected, text = what's wrong
+                if "check_ha=1" in self.path and homeassistant.configured():
+                    try:
+                        homeassistant._api("GET", "", timeout=6)
+                        ha = True
+                    except Exception as e:
+                        ha = str(e)[:160]
                 self._json({"claude": claude_credentials_present(),
                             "aerodatabox": bool(os.environ.get("AERODATABOX_API_KEY")),
-                            "data_dir": str(DATA)})
+                            "home_assistant": ha, "data_dir": str(DATA)})
         elif self.path == "/api/status":
             if self._allowed(True):
                 self._json(STATE.status())

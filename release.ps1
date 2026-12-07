@@ -54,7 +54,7 @@ try {
 git add -A; Assert-Ok "git add"
 # Message via a file: Windows PowerShell mangles double quotes in native-command arguments.
 $msgFile = Join-Path $env:TEMP "fenix-commit-message.txt"
-[IO.File]::WriteAllText($msgFile, "Fenix $version`n`n$notes`n`nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`n", (New-Object Text.UTF8Encoding $false))
+[IO.File]::WriteAllText($msgFile, "Fenix $version`n`n$notes`n`nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`n", (New-Object Text.UTF8Encoding $false))
 git commit -q -F $msgFile; Assert-Ok "git commit"
 git push -q; Assert-Ok "git push"
 Write-Host "Released Fenix $version. Installed copies will update within the hour (or via tray > Check for updates)." -ForegroundColor Green

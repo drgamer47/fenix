@@ -72,6 +72,10 @@ on this PC with Whisper (`voice.py`; model set by `whisper_model` in `config.jso
 discarded. Replies are spoken in Ryan's voice (Microsoft neural voice via edge-tts, which sends the reply text to
 Microsoft). Esc or "Fenix, stop" stops speaking.
 
+Home Assistant: set the address and a long-lived access token in the desktop app's setup screen (or `HA_URL` /
+`HA_TOKEN` environment variables, or `home_assistant_url` / `home_assistant_token` in config.json when running
+from source). Tools: `fenix_tools/homeassistant.py`.
+
 Memory, reminders and flight watches are saved as JSON in the data folder (`memory.json`, `reminders.json`,
 `watches.json`).
 

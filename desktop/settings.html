@@ -47,6 +47,12 @@
   <input id="haToken" type="password" placeholder="long-lived access token" autocomplete="off">
   <div class="help">In Home Assistant: click your name (bottom left) &rarr; Security &rarr; Long-lived access tokens &rarr; Create token.</div>
 
+  <label for="plaidId">Plaid client ID (bank balances, read-only) <span id="plaidStatus" class="status"></span></label>
+  <input id="plaidId" type="password" placeholder="optional" autocomplete="off">
+  <label for="plaidSecret" style="margin-top:10px">Plaid production secret</label>
+  <input id="plaidSecret" type="password" placeholder="optional" autocomplete="off">
+  <div class="help">Free Trial plan at <a href="https://dashboard.plaid.com/developers/keys" target="_blank">dashboard.plaid.com</a> &rarr; Developers &rarr; Keys. Use the <b>Production</b> secret, not Sandbox. Then press <b>Connect a bank</b> in Fenix's side panel.</div>
+
   <div class="row"><input id="startup" type="checkbox"><label for="startup" style="margin:0;font-weight:400">Start Fenix when Windows starts</label></div>
 
   <div class="actions">
@@ -63,6 +69,8 @@
     $("adbStatus").textContent = s.hasAerodatabox ? "✓ saved" : "";
     $("adbStatus").className = "status ok";
     $("startup").checked = s.startWithWindows;
+    $("plaidStatus").textContent = s.hasPlaid ? "✓ saved" : "";
+    $("plaidStatus").className = "status ok";
     $("haUrl").value = s.haUrl || "";
     $("haStatus").textContent = s.homeAssistant === true ? "✓ connected" : s.homeAssistant ? "✗ " + s.homeAssistant : "";
     $("haStatus").className = "status " + (s.homeAssistant === true ? "ok" : "missing");
@@ -74,8 +82,10 @@
     if ($("aerodatabox").value.trim()) form.aerodatabox = $("aerodatabox").value;
     form.haUrl = $("haUrl").value;
     if ($("haToken").value.trim()) form.haToken = $("haToken").value;
+    if ($("plaidId").value.trim()) form.plaidId = $("plaidId").value;
+    if ($("plaidSecret").value.trim()) form.plaidSecret = $("plaidSecret").value;
     await window.fenixSettings.save(form);
-    $("anthropic").value = ""; $("aerodatabox").value = ""; $("haToken").value = "";
+    $("anthropic").value = ""; $("aerodatabox").value = ""; $("haToken").value = ""; $("plaidId").value = ""; $("plaidSecret").value = "";
     $("save").disabled = false; $("save").textContent = "Saved ✓";
     setTimeout(() => ($("save").textContent = "Save"), 1500);
     load();

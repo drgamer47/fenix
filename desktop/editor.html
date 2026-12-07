@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Fenix code</title>
+<link rel="stylesheet" href="node_modules/codemirror/lib/codemirror.css">
+<link rel="stylesheet" href="node_modules/codemirror/addon/dialog/dialog.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #100b08; color: #f6ece2;
+               font: 13px "Segoe UI", system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 210px minmax(0, 1fr);
+         border-left: 2px solid #ff8a3d; box-sizing: border-box; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #160f0b;
+           border-bottom: 1px solid #3a251a; }
+  header strong { letter-spacing: .1em; color: #ffb35c; font-size: 12px; margin-right: 4px; }
+  header span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #b39d8b; }
+  button { font: inherit; color: #f6ece2; background: transparent; border: 1px solid #3a251a; border-radius: 7px;
+           padding: 3px 10px; cursor: pointer; }
+  button:hover { border-color: #ff8a3d; }
+  button:disabled { opacity: .4; cursor: default; }
+  #tree { overflow: auto; border-right: 1px solid #3a251a; padding: 4px 0; background: #130d0a; }
+  #tree div.row { padding: 2px 8px; cursor: pointer; white-space: nowrap; }
+  #tree div.row:hover { background: #2a1b13; }
+  #tree div.row.on { background: #3a251a; }
+  #tree .dir::before { content: "\25B8  "; color: #ffb35c; }
+  #tree .dir.open::before { content: "\25BE  "; }
+  #tree .file { padding-left: 20px; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #tabs { display: flex; overflow-x: auto; background: #160f0b; border-bottom: 1px solid #3a251a; flex: none; }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 12px; cursor: pointer; white-space: nowrap;
+         border-right: 1px solid #3a251a; color: #b39d8b; }
+  .tab.on { color: #f6ece2; background: #100b08; box-shadow: inset 0 2px #ff8a3d; }
+  .tab button { border: none; padding: 0 4px; }
+  #bar { display: none; gap: 8px; align-items: center; padding: 7px 10px; background: #4a2414; flex: none; }
+  #bar.on { display: flex; }
+  #bar span { flex: 1; }
+  #empty { padding: 24px; color: #b39d8b; line-height: 1.6; }
+  #code { flex: 1; min-height: 0; display: none; }
+  #code.on { display: block; }
+  footer { grid-column: 1 / -1; padding: 3px 10px; font-size: 12px; color: #b39d8b; background: #160f0b;
+           border-top: 1px solid #3a251a; min-height: 17px; }
+  .CodeMirror { height: 100%; font: 13px/1.45 "Cascadia Mono", Consolas, monospace; background: #100b08; color: #f6ece2; }
+  .CodeMirror-gutters { background: #130d0a; border-right: 1px solid #3a251a; }
+  .CodeMirror-linenumber { color: #7a6555; }
+  .CodeMirror-cursor { border-left: 2px solid #ff8a3d; }
+  .CodeMirror-selected, .CodeMirror-focused .CodeMirror-selected { background: #5a321c; }
+  .CodeMirror-matchingbracket { color: #ffc94d !important; text-decoration: underline; }
+  .CodeMirror-dialog { background: #2a1b13; color: #f6ece2; border-bottom: 1px solid #ff8a3d; }
+  .CodeMirror-dialog input { color: #f6ece2; }
+  .cm-searching { background: #7a5a10; }
+  .cm-s-default .cm-keyword { color: #ff8a5c; } .cm-s-default .cm-string, .cm-s-default .cm-string-2 { color: #8fd694; }
+  .cm-s-default .cm-comment { color: #8a7565; font-style: italic; } .cm-s-default .cm-number, .cm-s-default .cm-atom { color: #ffc94d; }
+  .cm-s-default .cm-def, .cm-s-default .cm-tag { color: #7fc8ff; } .cm-s-default .cm-builtin, .cm-s-default .cm-attribute { color: #d9a6ff; }
+  .cm-s-default .cm-variable-2, .cm-s-default .cm-variable-3, .cm-s-default .cm-property, .cm-s-default .cm-qualifier { color: #ffd9a8; }
+  .cm-s-default .cm-operator, .cm-s-default .cm-meta { color: #f0b08a; } .cm-s-default .cm-header { color: #ffb35c; }
+  .cm-s-default .cm-link { color: #7fc8ff; }
+</style>
+</head>
+<body>
+  <header>
+    <strong>CODE</strong>
+    <button id="openFolder">Open folder</button>
+    <button id="artifacts" title="The code behind what Fenix built">Artifacts</button>
+    <span id="where"></span>
+    <button id="save" title="Ctrl+S" disabled>Save</button>
+    <button id="close" title="Ctrl+E">Hide</button>
+  </header>
+  <nav id="tree"></nav>
+  <main>
+    <div id="tabs"></div>
+    <div id="bar"><span id="barText"></span><button id="barYes"></button><button id="barNo"></button><button id="barCancel">Cancel</button></div>
+    <div id="empty">Open a folder, then click a file.<br>Ctrl+S saves, Ctrl+F finds, Ctrl+Z undoes.<br>Ask Fenix "what does this do?" about the open file.</div>
+    <div id="code"></div>
+  </main>
+  <footer id="status"></footer>
+  <script src="node_modules/codemirror/lib/codemirror.js"></script>
+  <script src="node_modules/codemirror/addon/dialog/dialog.js"></script>
+  <script src="node_modules/codemirror/addon/search/searchcursor.js"></script>
+  <script src="node_modules/codemirror/addon/search/search.js"></script>
+  <script src="node_modules/codemirror/addon/edit/matchbrackets.js"></script>
+  <script src="node_modules/codemirror/addon/edit/closebrackets.js"></script>
+  <script src="node_modules/codemirror/mode/xml/xml.js"></script>
+  <script src="node_modules/codemirror/mode/javascript/javascript.js"></script>
+  <script src="node_modules/codemirror/mode/css/css.js"></script>
+  <script src="node_modules/codemirror/mode/htmlmixed/htmlmixed.js"></script>
+  <script src="node_modules/codemirror/mode/python/python.js"></script>
+  <script src="node_modules/codemirror/mode/powershell/powershell.js"></script>
+  <script src="node_modules/codemirror/mode/markdown/markdown.js"></script>
+  <script src="node_modules/codemirror/mode/shell/shell.js"></script>
+  <script src="node_modules/codemirror/mode/yaml/yaml.js"></script>
+  <script src="node_modules/codemirror/mode/clike/clike.js"></script>
+  <script src="node_modules/codemirror/mode/sql/sql.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>

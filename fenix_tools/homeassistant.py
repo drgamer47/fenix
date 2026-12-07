@@ -154,7 +154,18 @@ def home_state(entity_id: str) -> str:
 
 # A TV app takes a while to load and ignores buttons until it has (Roku doesn't say when it's ready).
 APP_LOAD_SECONDS = 10
+CLEAR_PRESSES = 60  # a TV has no "clear" key, so backspace this many times before typing
 _app_opened = float("-inf")  # time.monotonic() of the last app launch
+
+
+def _app_in_front(remote_id: str) -> str:
+    """The app a Roku TV is showing, "" if unknown. Matters because apps such as YouTube treat backspace as Back."""
+    player = "media_player." + remote_id.split(".", 1)[1]
+    try:
+        _api("POST", "services/homeassistant/update_entity", {"entity_id": player})  # the TV may have moved on
+        return _api("GET", f"states/{player}")["attributes"].get("app_name") or ""
+    except Exception:
+        return ""
 
 
 def home_control(entity_id: str, service: str, data_json: str = "") -> str:
@@ -164,11 +175,13 @@ def home_control(entity_id: str, service: str, data_json: str = "") -> str:
         entity_id: e.g. "light.kitchen". For scenes/scripts use the scene/script entity.
         service: e.g. turn_on, turn_off, toggle, open_cover, close_cover, lock, unlock, set_temperature,
             set_hvac_mode, media_play_pause, volume_set, start (vacuum), alarm_arm_away, press (button),
-            send_command (TV remote buttons, on a remote.* entity).
+            send_command (TV remote buttons and typing, on a remote.* entity), search (Roku search, media_player).
         data_json: Optional extra service data as JSON, e.g. {"brightness_pct": 40}, {"color_name": "blue"},
             {"temperature": 70}, {"hvac_mode": "heat"}, {"volume_level": 0.3}, {"position": 50}.
             For remote buttons: {"command": "select"} (the OK button), or several in order:
-            {"command": ["right", "right", "select"]}. Buttons: up, down, left, right, select, back, home.
+            {"command": ["right", "right", "select"]}. Buttons: up, down, left, right, select, back, home, backspace
+            (delete one character; add "num_repeats" for more).
+            To type into an open text box: {"text": "a320 landings"}. For search: {"keyword": "top gun"}.
     """
     entity_id = entity_id.strip()
     domain = entity_id.split(".")[0]
@@ -181,11 +194,30 @@ def home_control(entity_id: str, service: str, data_json: str = "") -> str:
     except ValueError:
         return "data_json must be a JSON object, e.g. {\"brightness_pct\": 40}."
     # Scenes and scripts are activated with turn_on; buttons with press.
+    service = service.strip()
     global _app_opened
     if domain == "remote":
         time.sleep(max(0, _app_opened + APP_LOAD_SECONDS - time.monotonic()))
-    _api("POST", f"services/{domain}/{service.strip()}", {"entity_id": entity_id, **extra})
-    if service.strip() == "select_source" and extra.get("source") != "Home":
+    if domain == "remote" and "text" in extra:
+        text = str(extra["text"])
+        if not text:
+            return "There's no text to type."
+        clear = _app_in_front(entity_id).startswith("Roku")  # only Roku's own screens; elsewhere it exits the app
+        if clear:
+            _api("POST", "services/remote/send_command",
+                 {"entity_id": entity_id, "command": "backspace", "num_repeats": CLEAR_PRESSES}, timeout=40)
+        _api("POST", "services/remote/send_command", {"entity_id": entity_id, "command": "Lit_" + text}, timeout=40)
+        done = "Cleared the box and typed" if clear else "Typed (without clearing: inside an app, backspace goes back)"
+        return f"{done} '{text}'. The TV doesn't report whether a box was open to receive it."
+    if domain == "remote" and "backspace" in str(extra.get("command", "")).lower():
+        app = _app_in_front(entity_id)
+        if not app.startswith("Roku"):
+            return (f"Not pressed: in {app or 'this app'}, backspace may act as Back and leave the app. Delete "
+                    "with the delete key on the app's on-screen keyboard (arrows and OK) instead.")
+    # "search" on a TV is the Roku integration's own action, not a media_player one
+    api_domain = "roku" if (domain, service) == ("media_player", "search") else domain
+    _api("POST", f"services/{api_domain}/{service}", {"entity_id": entity_id, **extra})
+    if service == "select_source" and extra.get("source") != "Home":
         _app_opened = time.monotonic()
     try:
         after = _api("GET", f"states/{entity_id}")

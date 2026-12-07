@@ -1,5 +1,5 @@
 """All Fenix tools in one place: the function, its JSON schema, and whether it needs approval."""
-from . import computer, flights, homeassistant, location, media, memory, reminders, schedules, watches, weather
+from . import artifacts, bank, computer, dash, editor, events, flights, homeassistant, location, media, memory, reminders, terminal, schedules, screen, shifts, spreadsheets, watches, weather
 
 
 def _is_website(target: str) -> bool:
@@ -78,6 +78,109 @@ TOOLS = {
                               "at_local_time": {**STR, "description": "Local time 'YYYY-MM-DD HH:MM'; compute from the current local time"},
                               "repeat": {"type": "string", "enum": ["none", "daily"]}},
                              ["message", "at_local_time"]), False),
+    "add_event": (events.add_event,
+                  "Put an event on the calendar: appointments, birthdays, bills, anything with a date, once or repeating.",
+                  _schema({"title": STR,
+                           "date": {**STR, "description": "First date YYYY-MM-DD"},
+                           "time": {**STR, "description": "Start HH:MM 24-hour; '' for all day"},
+                           "end_time": {**STR, "description": "End HH:MM; '' if none"},
+                           "repeat": {"type": "string", "enum": list(events.REPEATS)},
+                           "extra_shift": {**BOOL, "description": "A work shift outside the normal schedule"}},
+                          ["title", "date"]), False),
+    "list_events": (events.list_events,
+                    "Read the calendar, including work shifts. Use for 'what's on', 'when do I work next', "
+                    "'am I off Friday'.",
+                    _schema({"start_date": {**STR, "description": "YYYY-MM-DD; '' = today"},
+                             "days": {**INT, "description": "How many days (default 14, max 92)"}}), False),
+    "remove_event": (events.remove_event, "Remove an event or a work shift from the calendar.",
+                     _schema({"text": {**STR, "description": "Words from the title, or 'work'"},
+                              "date": {**STR, "description": "YYYY-MM-DD to remove just that day; '' removes all of it"}},
+                             ["text"]), False),
+    "set_work_schedule": (events.set_work_schedule,
+                          "Set the repeating work schedule from the days worked in one 14-day stretch. Ask the user "
+                          "for the actual dates; never guess which days a work rotation falls on.",
+                          _schema({"work_dates": {"type": "array", "items": STR, "description": "YYYY-MM-DD"},
+                                   "start_time": {**STR, "description": "HH:MM 24-hour"},
+                                   "end_time": {**STR, "description": "HH:MM 24-hour"}},
+                                  ["work_dates"]), False),
+    "log_shift": (shifts.log_shift,
+                  "Record what happened on a work day: clock-in and/or clock-out times, sick hours, holiday pay, "
+                  "or off. This is the only way a shift change is saved.",
+                  _schema({"date": {**STR, "description": "YYYY-MM-DD the shift started"},
+                           "clock_in": {**STR, "description": "HH:MM 24-hour; '' if not given"},
+                           "clock_out": {**STR, "description": "HH:MM 24-hour; '' if not given"},
+                           "sick_hours": NUM, "holiday": BOOL,
+                           "off": {**BOOL, "description": "Did not work and not paid"}}, ["date"]), False),
+    "clear_shift": (shifts.clear_shift, "Undo the shift log for one day.",
+                    _schema({"date": STR}, ["date"]), False),
+    "pay_summary": (shifts.pay_summary,
+                    "Hours, overtime, gross, take-home, payday and sick hours left for a pay period, calculated from "
+                    "the shift log and schedule. Use for any paycheck question.",
+                    _schema({"date": {**STR, "description": "Any day in the period; '' = current"}}), False),
+    "set_pay": (shifts.set_pay, "Save or change pay rules (rates, overtime, bonus, deductions, pay period, sick "
+                "balance). Give only what changes.",
+                _schema({**{k: NUM for k in ("hourly_rate", "overtime_rate", "overtime_after_hours",
+                                             "bonus_per_shift", "holiday_hours", "deduction_percent",
+                                             "typical_hours_low", "typical_hours_high", "sick_balance")},
+                         "period_start": STR, "period_days": INT, "payday_days_after": INT}), False),
+    "make_spreadsheet": (spreadsheets.make_spreadsheet,
+                         "Create an Excel (.xlsx) file in Documents\\Fenix. First row of each sheet is the header. Cells "
+                         "may be text, numbers, '$12.50', 'YYYY-MM-DD' or simple formulas like '=SUM(B2:B9)'.",
+                         _schema({"filename": STR,
+                                  "sheets": {"type": "array", "items": _schema(
+                                      {"name": STR,
+                                       "rows": {"type": "array", "items": {"type": "array", "items": STR}},
+                                       "chart": {"type": "string", "enum": ["", "bar", "line", "pie"],
+                                                 "description": "Chart of the number columns, or ''"}},
+                                      ["name", "rows"])}},
+                                 ["filename", "sheets"]), True),
+    "export_pay": (spreadsheets.export_pay,
+                   "Excel timesheet and paycheck estimate for a pay period, built from the shift log with formulas. "
+                   "Use this, not make_spreadsheet, for timesheets and pay.",
+                   _schema({"date": {**STR, "description": "Any day in the period; '' = current"}}), False),
+    "create_artifact": (artifacts.create_artifact,
+                        "Build an interactive page (tracker, checklist, calculator, game, planner...) shown beside the "
+                        "chat and saved. See the artifact rules in your instructions.",
+                        _schema({"title": STR, "html": STR,
+                                 "data_json": {**STR, "description": "Starting fenix.data as JSON; '' if none"}},
+                                ["title", "html"]), False),
+    "update_artifact": (artifacts.update_artifact,
+                        "Change an artifact's page (looks or behaviour). Prefer old_text/new_text for small edits.",
+                        _schema({"artifact": {**STR, "description": "Id or title; '' = latest"},
+                                 "html": STR, "old_text": STR, "new_text": STR}, ["artifact"]), False),
+    "read_artifact": (artifacts.read_artifact, "Read an artifact's current data, including what the user did in it.",
+                      _schema({"artifact": STR, "include_html": BOOL}), False),
+    "set_artifact_data": (artifacts.set_artifact_data,
+                          "Change what is in an artifact (add an item, tick a box, fill in values).",
+                          _schema({"artifact": STR, "data_json": STR}, ["artifact", "data_json"]), False),
+    "show_artifact": (artifacts.show_artifact, "Open a saved artifact, or list them.",
+                      _schema({"artifact": STR}), False),
+    "log_dash": (dash.log_dash, "Record DoorDash or Uber Eats earnings.",
+                 _schema({"app": {"type": "string", "enum": dash.APPS}, "earned": NUM, "date": STR, "to_card": NUM},
+                         ["app", "earned"]), False),
+    "log_card_payment": (dash.log_card_payment, "Record a one-time payment the user made to their card.",
+                         _schema({"amount": NUM, "date": STR}, ["amount"]), False),
+    "remove_card_entry": (dash.remove_card_entry, "Undo a mistaken earning or card payment.",
+                          _schema({"amount": NUM, "date": STR}), False),
+    "card_summary": (dash.card_summary, "Delivery earnings, money sent to the card and what is left on each goal.",
+                     _schema({"period": {"type": "string", "enum": ["all", "week", "pay_period"]},
+                              "start": STR, "end": STR}), False),
+    "set_card_goals": (dash.set_card_goals, "Save the card's minimum, due date, payoff goal or auto-pay share.",
+                       _schema({"name": STR, "minimum_due": NUM, "minimum_date": STR, "payoff_goal": NUM,
+                                "autopay_app": STR, "autopay_percent": NUM, "card_last4": STR}), False),
+    "bank_balances": (bank.bank_balances, "Real balances of the user's linked accounts and cards (read-only).",
+                      _schema({}), False),
+    "bank_transactions": (bank.bank_transactions,
+                          "Search real transactions from linked accounts: payments, deposits, spending by category.",
+                          _schema({"search": STR, "days": INT, "category": STR, "account": STR}), False),
+    "set_manual_account": (bank.set_manual_account,
+                           "Add, or update the balance of, an account that isn't linked to the bank.",
+                           _schema({"last4": STR, "balance": NUM, "bank_name": STR, "name": STR, "owed": BOOL},
+                                   ["last4", "balance"]), False),
+    "remove_manual_account": (bank.remove_manual_account, "Delete a hand-entered account.",
+                              _schema({"last4": STR}, ["last4"]), False),
+    "set_low_balance_alert": (bank.set_low_balance_alert, "Set the low checking balance alert level.",
+                              _schema({"amount": NUM}, ["amount"]), False),
     "list_reminders": (reminders.list_reminders, "List upcoming reminders and timers.", _schema({}), False),
     "cancel_reminder": (reminders.cancel_reminder, "Cancel a reminder.",
                         _schema({"text": {**STR, "description": "Words from the reminder, or 'all'"}}, ["text"]), False),
@@ -102,12 +205,17 @@ TOOLS = {
     "home_control": (homeassistant.home_control,
                      "Control a Home Assistant entity by calling a service: turn_on/turn_off/toggle, brightness and "
                      "colour (light.turn_on with data), set_temperature/set_hvac_mode (climate), open_cover/"
-                     "close_cover, lock/unlock, media controls, scenes and scripts (turn_on), vacuum start, etc.",
+                     "close_cover, lock/unlock, media controls, scenes and scripts (turn_on), vacuum start, TV remote "
+                     "buttons and typing (remote.* send_command), Roku search (media_player search), etc.",
                      _schema({"entity_id": {**STR, "description": "e.g. light.kitchen"},
                               "service": {**STR, "description": "e.g. turn_on, turn_off, toggle, set_temperature"},
                               "data_json": {**STR, "description": "Optional JSON service data, e.g. {\"brightness_pct\": 40}; '' if none"}},
                              ["entity_id", "service", "data_json"]), False),
     "home_status": (homeassistant.home_status, "Check the connection to Home Assistant.", _schema({}), False),
+    "look_at_screen": (screen.look_at_screen,
+                       "Take a screenshot of the monitor the user's mouse is on and look at it. Only when the user "
+                       "asks about something on their screen (an error, a window, 'what am I looking at').",
+                       _schema({}), False),
     "system_info": (computer.system_info, "Local time, OS, uptime and free disk space.", _schema({}), False),
     "list_directory": (computer.list_directory, "List files and folders in a directory. Supports ~.",
                        _schema({"path": STR}), False),
@@ -119,10 +227,18 @@ TOOLS = {
                   _schema({"target": STR}, ["target"]), lambda args: not _is_website(args.get("target", ""))),
     "write_file": (computer.write_file, "Create, overwrite, or append to a text file.",
                    _schema({"path": STR, "content": STR, "append": BOOL}, ["path", "content"]), True),
+    "edit_file": (computer.edit_file, "Change part of an existing file. Prefer this to write_file for edits.",
+                  _schema({"path": STR, "old_text": STR, "new_text": STR}, ["path", "old_text", "new_text"]), True),
+    "editor_status": (editor.editor_status,
+                      "Which file is open in Fenix's code editor, what is highlighted and what is unsaved.", _schema({}), False),
     "run_command": (computer.run_command,
                     "Run a PowerShell command on the user's Windows PC. Use for anything the other tools can't do "
-                    "(installing, deleting, moving files, controlling settings, checking processes).",
+                    "(installing, deleting, moving files, controlling settings, checking processes). In the desktop app it "
+                    "runs in the built-in terminal, in whatever folder that is in.",
                     _schema({"command": STR, "timeout_seconds": INT}, ["command"]), True),
+    "terminal_output": (terminal.terminal_output,
+                        "Read the latest lines of the built-in terminal, including commands the user typed.",
+                        _schema({"lines": INT, "shell": {"type": "string", "enum": list(terminal.SHELLS)}}), False),
 }
 
 
@@ -130,7 +246,7 @@ TOOLS = {
 # so this is reserved for tools that act on the PC or take structured input; simple lookups don't need it.
 STRICT = {"run_command", "write_file", "open_item", "set_reminder", "cancel_reminder", "watch_flight", "watch_sky",
           "cancel_watch", "remember", "forget", "media", "set_volume", "track_flight", "airport_schedule",
-          "home_control", "get_weather", "flights_nearby"}
+          "home_control", "get_weather", "flights_nearby", "add_event", "remove_event", "set_work_schedule"}
 assert len(STRICT) <= 20, "the Claude API allows at most 20 strict tools"
 
 
@@ -145,5 +261,6 @@ def needs_approval(name: str, args: dict) -> bool:
     return bool(rule(args)) if callable(rule) else rule
 
 
-def run_tool(name: str, args: dict) -> str:
-    return str(TOOLS[name][0](**args))
+def run_tool(name: str, args: dict):
+    result = TOOLS[name][0](**args)
+    return result if isinstance(result, list) else str(result)  # a list is content blocks (a screenshot)

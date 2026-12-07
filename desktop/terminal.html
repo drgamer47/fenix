@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Fenix terminal</title>
+<link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0705; color: #f6ece2;
+               font: 13px "Segoe UI", system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; border-top: 2px solid #ff8a3d; box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 6px; padding: 5px 10px; background: #160f0b; }
+  header strong { margin-right: 6px; letter-spacing: .1em; color: #ffb35c; font-size: 12px; }
+  header span { flex: 1; }
+  button { font: inherit; color: #f6ece2; background: transparent; border: 1px solid #3a251a; border-radius: 7px;
+           padding: 3px 10px; cursor: pointer; }
+  button.on { background: #3a251a; border-color: #ff8a3d; }
+  .screen { flex: 1; min-height: 0; padding: 4px 0 0 10px; display: none; }
+  .screen.on { display: block; }
+</style>
+</head>
+<body>
+  <header>
+    <strong>TERMINAL</strong>
+    <button data-shell="powershell" class="on">PowerShell</button>
+    <button data-shell="cmd">CMD</button>
+    <span></span>
+    <button id="clear">Clear</button>
+    <button id="restart" title="Close this shell and start a new one">Restart</button>
+    <button id="close" title="Ctrl+`">Hide</button>
+  </header>
+  <div class="screen on" id="powershell"></div>
+  <div class="screen" id="cmd"></div>
+  <script src="node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="terminal.js"></script>
+</body>
+</html>

@@ -18,8 +18,8 @@ Everything Fenix can do, with example phrases and the version history: [FEATURES
 ## Desktop app (Electron)
 
 Install with `desktop\dist\Fenix-Setup-<version>.exe` (copy it to any of your PCs). Fenix then runs from the
-Start menu/desktop, lives in the system tray (closing the window hides it), and **Ctrl+Alt+Space** talks to
-it from any app. On a new PC the setup screen asks for your Claude API key (and optional AeroDataBox key);
+Start menu/desktop, lives in the system tray (closing the window hides it), and **Ctrl+Alt+Space** brings
+it up from any app. On a new PC the setup screen asks for your Claude API key (and optional AeroDataBox key);
 keys are encrypted with your Windows account. Settings and the log are in `%APPDATA%\Fenix`.
 
 Rebuild after code changes:

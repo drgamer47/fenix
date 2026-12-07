@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FENIX</title>
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="stylesheet" href="/leaflet/leaflet.css">
 <script src="/leaflet/leaflet.js"></script>
+<script src="/charts.js"></script>
 <style>
   :root {
     /* Phoenix palette: ash-black, ember, flame orange, gold */
@@ -76,6 +78,32 @@
   .msg.fenix pre { background: var(--panel-2); padding: 12px; border-radius: 10px; overflow-x: auto; }
   .msg.fenix pre code { background: none; padding: 0; }
   .msg.fenix a { color: var(--accent); }
+  /* Tables, charts and drawings in replies */
+  .msg.fenix.wide { width: 760px; max-width: 100%; }
+  .table-wrap { overflow-x: auto; margin: 4px 0 12px; }
+  .msg.fenix table { border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .msg.fenix th, .msg.fenix td { border: 1px solid var(--line); padding: 5px 12px; text-align: left; vertical-align: top; }
+  .msg.fenix th { background: var(--panel-2); font-weight: 600; }
+  .viz { position: relative; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
+         padding: 12px 14px; margin: 4px 0 12px; }
+  .viz-title { font-weight: 600; margin-bottom: 6px; }
+  .viz svg { display: block; width: 100%; height: auto; }
+  .viz svg text { fill: var(--muted); font-size: 12px; font-family: inherit; }
+  .viz svg text.viz-value { fill: var(--text); }
+  .viz-grid { stroke: #3a2a20; stroke-width: 1; }
+  .viz-base { stroke: #6b5343; stroke-width: 1; }
+  .viz-dot, .viz-slice { stroke: var(--panel-2); stroke-width: 2; }
+  .viz-row { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+  .viz svg.viz-pie { width: 200px; }
+  .viz-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--text); margin-top: 8px; }
+  .viz-row .viz-legend { flex-direction: column; margin: 0; }
+  .viz-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+  .viz-tip { position: absolute; z-index: 5; pointer-events: none; white-space: nowrap; background: var(--bg);
+             border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; font-size: 12.5px; }
+  .viz details { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+  .viz summary { cursor: pointer; }
+  .viz[data-visual="svg"] img { display: block; max-width: 100%; max-height: 380px; margin: 0 auto; }
+
   .msg.error { align-self: flex-start; color: var(--bad); border-left: 3px solid var(--bad); padding-left: 12px; }
 
   .tool {
@@ -210,7 +238,51 @@
   .item .when { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
   .item button { flex: none; padding: 0 7px; font-size: 13px; line-height: 20px; color: var(--muted); background: none; }
 
+  /* Calendar window */
+  #cal { position: fixed; z-index: 1100; inset: 68px 0 0 0; background: var(--bg); display: none;
+         grid-template-columns: 1fr 320px; color-scheme: dark; }
+  #cal.open { display: grid; }
+  .cal-main { display: flex; flex-direction: column; min-height: 0; padding: 14px 18px 18px; }
+  .cal-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .cal-bar h2 { margin: 0; font-size: 19px; min-width: 190px; }
+  .cal-bar .spacer { flex: 1; }
+  .cal-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; color: var(--muted); font-size: 12px;
+              text-align: center; margin-bottom: 4px; }
+  #calGrid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+             grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  #calGrid button { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 3px 5px;
+                    overflow: hidden; text-align: left; font-size: 11.5px; border-radius: 8px; }
+  #calGrid button.other { opacity: .45; }
+  #calGrid button.work { background: rgba(127, 178, 255, .13); }
+  #calGrid button.today b { color: var(--accent); }
+  #calGrid button.selected { border-color: var(--accent); }
+  #calGrid button.picked { background: rgba(99, 212, 143, .28); border-color: var(--ok); }
+  #calGrid span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--accent-2); }
+  #calGrid span.work, #calGrid span.shift { color: #7fb2ff; }
+  .cal-side { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 16px;
+              scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .cal-side input, .cal-side select { width: 100%; font: inherit; font-size: 13px; color: var(--text);
+              background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; }
+  .cal-side .two { display: flex; gap: 8px; }
+  .cal-side label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  .cal-side label.check { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .cal-side label.check input { width: auto; margin: 0; }
+  #calMsg { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+  #calForm button, #logForm button { padding: 8px 22px; }  /* overrides the chat form's button sizing */
+
+  /* Artifact panel: takes the side panel's place, beside the chat */
+  #art { display: none; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+  body.art-open { grid-template-columns: minmax(320px, 1fr) 60%; }
+  body.art-open #art { display: flex; }
+  body.art-open aside { display: none; }
+  .art-bar { display: flex; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .art-bar select { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--bg);
+                    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  #artFrame { flex: 1; width: 100%; border: 0; background: var(--panel); }
+  #artEmpty { padding: 24px; color: var(--muted); }
+
   body.no-panel { grid-template-columns: 1fr; }
+  body.no-panel.art-open { grid-template-columns: minmax(320px, 1fr) 60%; }
   body.no-panel aside { display: none; }
   @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside, #panelToggle { display: none; } }
 </style>
@@ -249,9 +321,74 @@
   </div>
   <div class="spacer"></div>
   <button id="listen" title="Fenix answers whenever you say &quot;Fenix&quot; or &quot;Captain&quot;. Speech is processed on this PC only."><span class="dot"></span><span id="listenLabel">Listening</span></button>
+  <button id="calOpen" title="Your calendar">Calendar</button>
+  <button id="artOpen" title="Things Fenix has built for you">Artifacts</button>
+  <button id="codeOpen" title="Code editor (Ctrl+E)" hidden>Code</button>
+  <button id="termOpen" title="PowerShell inside Fenix (Ctrl+`)" hidden>Terminal</button>
   <button id="newchat" title="Start a new conversation">New chat</button>
   <button id="panelToggle" title="Hide or show the side panel (radar, reminders, weather)">Hide panel</button>
 </header>
+
+<div id="cal" role="dialog" aria-label="Calendar">
+  <div class="cal-main">
+    <div class="cal-bar">
+      <h2 id="calLabel"></h2>
+      <button id="calPrev" aria-label="Previous month">&lsaquo;</button>
+      <button id="calToday">Today</button>
+      <button id="calNext" aria-label="Next month">&rsaquo;</button>
+      <div class="spacer"></div>
+      <button id="calWork">Set work days</button>
+      <button id="calClose">Close</button>
+    </div>
+    <div class="cal-week"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>
+    <div id="calGrid"></div>
+  </div>
+  <div class="cal-side">
+    <div id="calDay">
+      <h2 id="calDayLabel"></h2>
+      <div class="card" id="calList"></div>
+      <h2>Log this shift</h2>
+      <form id="logForm" class="card" style="display:block;padding:12px 14px">
+        <div class="two">
+          <div style="flex:1"><label for="lgIn">Clocked in</label><input id="lgIn" type="time"></div>
+          <div style="flex:1"><label for="lgOut">Clocked out</label><input id="lgOut" type="time"></div>
+        </div>
+        <label for="lgSick">Sick hours</label><input id="lgSick" type="number" min="0" max="24" step="0.25">
+        <label class="check"><input id="lgHoliday" type="checkbox">Holiday pay</label>
+        <button type="submit">Save</button>
+      </form>
+      <h2>Add to this day</h2>
+      <form id="calForm" class="card" style="display:block;padding:12px 14px">
+        <input id="evTitle" placeholder="What is it?" maxlength="80" required>
+        <div class="two">
+          <div style="flex:1"><label for="evTime">Starts</label><input id="evTime" type="time"></div>
+          <div style="flex:1"><label for="evEnd">Ends</label><input id="evEnd" type="time"></div>
+        </div>
+        <label for="evRepeat">Repeats</label>
+        <select id="evRepeat">
+          <option value="none">Never</option><option value="daily">Every day</option>
+          <option value="weekly">Every week</option><option value="every_2_weeks">Every 2 weeks</option>
+          <option value="monthly">Every month</option><option value="yearly">Every year</option>
+        </select>
+        <label class="check"><input id="evShift" type="checkbox">Extra work shift</label>
+        <button type="submit">Add</button>
+      </form>
+    </div>
+    <div id="calSetup" hidden>
+      <h2>Work days</h2>
+      <div class="card">
+        <p style="margin-top:0">Click every day you work in <b>one two-week stretch</b>. It then repeats every 14 days.</p>
+        <div class="two">
+          <div style="flex:1"><label for="wkStart">Shift starts</label><input id="wkStart" type="time"></div>
+          <div style="flex:1"><label for="wkEnd">Shift ends</label><input id="wkEnd" type="time"></div>
+        </div>
+        <p id="wkCount"></p>
+        <button id="wkSave">Save schedule</button> <button id="wkCancel">Cancel</button>
+      </div>
+    </div>
+    <div id="calMsg" role="status"></div>
+  </div>
+</div>
 
 <main>
   <div id="log" aria-live="polite">
@@ -277,6 +414,16 @@
   </form>
 </main>
 
+<section id="art" aria-label="Artifact">
+  <div class="art-bar">
+    <select id="artList" aria-label="Saved artifacts"></select>
+    <button id="artDelete">Delete</button>
+    <button id="artClose">Close</button>
+  </div>
+  <div id="artEmpty" hidden>Nothing here yet. Try "make me a habit tracker" or "build a tip calculator".</div>
+  <iframe id="artFrame" title="Artifact" sandbox="allow-scripts"></iframe>
+</section>
+
 <aside>
   <div class="radar-head"><h2>Live radar (40 nm)</h2><button id="radarExpand" title="Enlarge the map">Expand</button></div>
   <div id="radar"></div>
@@ -286,6 +433,12 @@
     <span><i style="background:#ffc94d"></i>&lt;30k</span><span><i style="background:#f6ece2"></i>30k+</span>
     <span><i style="background:#7fb2ff"></i>military</span>
   </div>
+  <h2>Coming up</h2>
+  <div class="card" id="upcoming"><span class="line">Nothing on the calendar. Try "add dentist Friday at 2".</span></div>
+  <h2 id="bankTitle" hidden>Money</h2>
+  <div class="card" id="bank" hidden></div>
+  <h2 id="cardTitle" hidden>Card payoff</h2>
+  <div class="card" id="payoff" hidden></div>
   <h2>Reminders &amp; alerts</h2>
   <div class="card" id="alerts"><span class="line">None set. Try "remind me in 10 minutes to stretch".</span></div>
   <h2>Fenix remembers</h2>
@@ -316,7 +469,18 @@ const LABELS = {
   list_reminders: "Checking reminders", cancel_reminder: "Cancelling a reminder", media: "Media",
   set_volume: "Setting volume", now_playing: "Checking what's playing", lock_pc: "Locking the PC",
   home_devices: "Checking the house", home_state: "Checking a device", home_control: "Home control",
-  home_status: "Checking Home Assistant",
+  home_status: "Checking Home Assistant", look_at_screen: "Looking at your screen",
+  add_event: "Adding to the calendar", list_events: "Checking the calendar", remove_event: "Removing from the calendar",
+  set_work_schedule: "Setting your work schedule", log_shift: "Saving your shift", clear_shift: "Clearing a shift",
+  pay_summary: "Adding up your pay", set_pay: "Saving pay settings",
+  make_spreadsheet: "Making a spreadsheet", export_pay: "Making your pay spreadsheet",
+  log_dash: "Logging your earnings", log_card_payment: "Logging a card payment", remove_card_entry: "Removing an entry",
+  card_summary: "Checking your card progress", set_card_goals: "Saving card goals",
+  set_manual_account: "Updating an account", remove_manual_account: "Removing an account",
+  edit_file: "Changing a file", editor_status: "Looking at your editor", terminal_output: "Reading the terminal",
+  bank_balances: "Checking your balances", bank_transactions: "Looking through transactions", set_low_balance_alert: "Setting an alert",
+  create_artifact: "Building an artifact", update_artifact: "Changing an artifact", read_artifact: "Looking at an artifact",
+  set_artifact_data: "Updating an artifact", show_artifact: "Opening an artifact",
 };
 
 async function api(path, body) {
@@ -349,15 +513,35 @@ function inline(s) {
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
 }
+// Pipe tables: a header row, a |---|---| row, then the rows.
+const isRow = (l) => /^\s*\|.*\|\s*$/.test(l);
+const isRule = (l) => /^\s*\|(\s*:?-+:?\s*\|)+\s*$/.test(l);
+const isTable = (lines) => lines.length > 1 && isRule(lines[1]) && lines.every(isRow);
+function splitTables(text) {  // put blank lines around tables that touch other text
+  return text.replace(/(^[ \t]*\|.*\|[ \t]*$\n?)+/gm, (t) => "\n\n" + t + "\n\n");
+}
+function table(lines) {
+  const cells = (l) => l.trim().slice(1, -1).split("|").map((c) => inline(c.trim()));
+  const row = (l, tag) => "<tr>" + cells(l).map((c) => `<${tag}>${c}</${tag}>`).join("") + "</tr>";
+  return '<div class="table-wrap"><table>' + row(lines[0], "th") + lines.slice(2).map((l) => row(l, "td")).join("") +
+    "</table></div>";
+}
 function markdown(text) {
-  const parts = esc(text).split(/```(?:\w+)?\n?([\s\S]*?)```/g);
+  const parts = esc(text.replace(/\r\n/g, "\n")).split(/```(\w*)\n?([\s\S]*?)```/g);  // text, language, code, text, ...
   let html = "";
   parts.forEach((part, i) => {
-    if (i % 2) { html += `<pre><code>${part}</code></pre>`; return; }
+    if (i % 3 === 1) return;  // the language, used with the code that follows it
+    if (i % 3 === 2) {
+      const lang = parts[i - 1].toLowerCase();
+      html += lang === "chart" || lang === "svg"  // already escaped, so safe inside the attribute
+        ? `<div class="viz" data-visual="${lang}" data-source="${part}"></div>` : `<pre><code>${part}</code></pre>`;
+      return;
+    }
     let list = null;
-    for (const block of part.split(/\n{2,}/)) {
+    for (const block of splitTables(part).split(/\n{2,}/)) {
       const lines = block.split("\n").filter(l => l.trim());
       if (!lines.length) continue;
+      if (isTable(lines)) { html += table(lines); continue; }
       if (lines.every(l => /^\s*([-*•]|\d+\.)\s+/.test(l))) {
         const tag = /^\s*\d+\./.test(lines[0]) ? "ol" : "ul";
         html += `<${tag}>` + lines.map(l => `<li>${inline(l.replace(/^\s*([-*•]|\d+\.)\s+/, ""))}</li>`).join("") + `</${tag}>`;
@@ -388,7 +572,8 @@ function setBusy(b) {
 }
 
 function describe(args) {
-  const vals = Object.values(args || {}).filter(v => v !== "" && v !== null && typeof v !== "object");
+  const vals = Object.entries(args || {}).filter(([k]) => !["html", "old_text", "new_text", "data_json"].includes(k) || args.entity_id)
+    .map(([, v]) => v).filter(v => v !== "" && v !== null && typeof v !== "object");
   const s = vals.join(", ");
   return s.length > 70 ? s.slice(0, 70) + "..." : s;
 }
@@ -397,11 +582,26 @@ function onEvent(ev) {
   if (ev.type === "tool") {
     const label = LABELS[ev.name] || ev.name;
     const detail = describe(ev.name === "code_execution" ? {} : ev.args);
-    add(div("tool" + (ev.declined ? " declined" : ""), esc(label + (detail ? ": " + detail : ""))));
+    const note = ev.name === "look_at_screen" ? " (the one your mouse is on; point at the right monitor before asking)" : "";
+    add(div("tool" + (ev.declined ? " declined" : ""), esc(label + (detail ? ": " + detail : "") + note)));
+  } else if (ev.type === "artifact") {
+    if (Date.now() / 1000 < ev.expires) window.fenixArtifacts?.open(ev.id);
+  } else if (ev.type === "edited") {
+    window.fenixDesktop?.edited?.(ev.path);
+  } else if (ev.type === "terminal") {
+    window.fenixDesktop?.terminal?.(true);
+  } else if (ev.type === "opened") {
+    if (Date.now() / 1000 < ev.expires) setTimeout(() => window.fenixDesktop?.stepAside(), 600);
+  } else if (ev.type === "screen") {
+    if (Date.now() / 1000 < ev.expires) sendScreen(ev.id);
   } else if (ev.type === "approval") {
     const box = div("approval", "");
-    const details = Object.entries(ev.args).map(([k, v]) => `${k}: ${v}`).join("\n");
-    const action = { run_command: "run a command", write_file: "write a file", open_item: "open something" }[ev.name] || `use ${ev.name}`;
+    const show = (k, v) => k === "sheets" && Array.isArray(v)  // spreadsheet contents, readable before allowing
+      ? v.map((s) => `sheet "${s.name}":\n` + (s.rows || []).map((r) => "  " + [].concat(r).join(" | ")).join("\n")).join("\n")
+      : `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`;
+    const details = Object.entries(ev.args).map(([k, v]) => show(k, v)).join("\n");
+    const action = { run_command: "run a command", write_file: "write a file", open_item: "open something",
+      make_spreadsheet: "create a spreadsheet", edit_file: "change a file" }[ev.name] || `use ${ev.name}`;
     box.innerHTML = `<h3>Fenix wants to ${esc(action)}</h3>
       <pre>${esc(details)}</pre>
       <div class="row"><button class="allow">Allow</button><button class="deny">Deny</button></div>`;
@@ -416,19 +616,35 @@ function onEvent(ev) {
     box.querySelector(".deny").focus();
     window.fenixDesktop?.show();  // a voice request may need approval while Fenix is hidden in the tray
   } else if (ev.type === "reply") {
-    add(div("msg fenix", markdown(ev.text || "(no reply)")));
+    const reply = div("msg fenix", markdown(ev.text || "(no reply)"));
+    if (reply.querySelector(".viz, table")) reply.classList.add("wide");
+    window.renderVisuals?.(reply);
+    add(reply);
     speak(ev.text || "");
   } else if (ev.type === "error") {
     add(div("msg error", esc(ev.text)));
   } else if (ev.type === "announce") {  // a reminder or flight alert, spoken without being asked
-    add(div("announce", `<span class="badge">${ev.kind === "flight" ? "Flight alert" : "Reminder"}</span>${esc(ev.text)}`));
+    add(div("announce", `<span class="badge">${ev.kind === "flight" ? "Flight alert" : ev.kind === "bank" ? "Bank" : "Reminder"}</span>${esc(ev.text)}`));
     chime();
     setTimeout(() => speak(ev.text), 450);
     refreshLists();
   } else if (ev.type === "done") {
     setBusy(false); input.focus();
     refreshLists();
+    drawUpcoming();  // the request may have changed the calendar
+    if ($("cal").classList.contains("open")) loadCalendar();
   }
+}
+
+async function sendScreen(id) {
+  let reply;
+  try {
+    if (!window.fenixDesktop?.captureScreen) throw new Error("Seeing the screen only works in the Fenix desktop app.");
+    reply = { id, image: await window.fenixDesktop.captureScreen() };
+  } catch (e) {
+    reply = { id, error: String(e.message || e) };
+  }
+  await api("/api/screen", reply);
 }
 
 async function ask(text, fromVoice = false) {
@@ -439,6 +655,7 @@ async function ask(text, fromVoice = false) {
   add(div("msg user", esc(text)));
   input.value = ""; autosize();
   setBusy(true);
+  await window.fenixArtifacts?.flush();
   const r = await api("/api/chat", { text }).catch(() => ({ ok: false }));
   if (!r.ok) {
     onEvent({ type: "error", text: r.error === "busy"
@@ -593,6 +810,7 @@ speechSynthesis.onvoiceschanged = () => {};  // makes Edge load its voice list e
 
 function speakable(md) {
   return md.replace(/```[\s\S]*?```/g, " ")
+    .replace(/^\s*\|.*\|\s*$/gm, "")  // tables are for reading, not listening
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/https?:\/\/\S+/g, "the link")
     .replace(/^\s*([-*•]|\d+\.)\s+/gm, "")
@@ -821,18 +1039,177 @@ async function refreshLists() {
     ...d.reminders.map(r => `<div class="item"><span class="when">${esc(when(r.due))}</span><span>${esc(r.message)}${r.repeat === "daily" ? " <span class=line>(daily)</span>" : ""}</span></div>`),
     ...d.watches.map(w => `<div class="item"><span class="when">✈</span><span>${esc(w)}</span></div>`),
   ];
+  const c = d.card, usd = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  $("cardTitle").hidden = $("payoff").hidden = !c;
+  if (c) {
+    const row = (label, value) => `<div class="item"><span>${esc(label)}</span><span style="margin-left:auto">${esc(value)}</span></div>`;
+    $("payoff").innerHTML = (c.balance != null ? row("Card balance", usd(c.balance)) : "") + row("Sent so far", usd(c.to_card))
+      + (c.minimum_due && c.minimum_date >= isoDay(new Date()) ? row("Minimum due " + dayName(c.minimum_date, { month: "short", day: "numeric" }),
+          c.minimum_left ? usd(c.minimum_left) + " to go" : "reached") : "")
+      + (c.payoff_goal && !c.linked ? row("Payoff", c.payoff_left ? usd(c.payoff_left) + " to go" : "paid off")
+          + `<progress style="width:100%;accent-color:#ffb35c" max="${+c.payoff_goal}" value="${+c.to_card}"></progress>` : "");
+  }
+  drawBank(d.bank, usd);
   $("alerts").innerHTML = alerts.length ? alerts.join("")
     : `<span class="line">None set. Try "remind me in 10 minutes to stretch" or "tell me when AAL2356 lands".</span>`;
   $("memory").innerHTML = d.memory.length
     ? d.memory.map(m => `<div class="item"><span>${esc(m.text)}</span><button data-id="${esc(m.id)}" title="Forget this">×</button></div>`).join("")
     : `<span class="line">Nothing yet. Try "remember my home airport is KIND".</span>`;
 }
+function drawBank(b, usd) {
+  $("bankTitle").hidden = $("bank").hidden = !b;
+  if (!b) return;
+  const small = (act, id, label) => `<button data-bank="${act}" data-id="${esc(id)}">${label}</button>`;
+  $("bank").innerHTML = b.banks.map((k) =>
+    `<div class="item"><strong>${esc(k.bank)}</strong><span style="margin-left:auto"></span>${k.id ? small("connect", k.id, k.error ? "Sign in" : "Accounts") + small("disconnect", k.id, "×") : ""}</div>`
+    + (k.error ? `<span class="line">${esc(k.error)}</span>` : "")
+    + k.accounts.map((a) => `<div class="item"><span>${esc(a.name)} ··${esc(a.mask)}${a.manual ? ` <span class="line" title="You enter this balance">manual, ${esc(dayName(a.manual, { month: "short", day: "numeric" }))}</span>` : ""}</span><span style="margin-left:auto">`
+        + `${a.amount == null ? "?" : usd(a.amount)}${a.owed ? " owed" : ""}</span></div>`).join("")).join("")
+    + (b.connecting.message ? `<span class="line">${esc(b.connecting.message)}</span>` : "")
+    + `<div class="item">${small("connect", "", "Connect a bank")}${b.banks.length ? small("refresh", "", "Refresh") : ""}</div>`;
+}
+$("bank").addEventListener("click", async (e) => {
+  const { bank: act, id } = e.target.closest("button")?.dataset || {};
+  if (!act || (act === "disconnect" && !confirm("Disconnect this bank? Fenix forgets its data."))) return;
+  const r = await api("/api/bank/" + act, { id }).catch(() => ({ ok: false, error: "No answer from Fenix." }));
+  if (!r.ok) add(div("msg error", esc(r.error || "That didn't work.")));
+  setTimeout(refreshLists, 800);
+});
 $("memory").addEventListener("click", async (e) => {
   const id = e.target.closest("button")?.dataset.id;
   if (id) { await api("/api/memory/delete", { id }); refreshLists(); }
 });
 refreshLists();
 setInterval(refreshLists, 30000);
+
+window.fenixApi = api;
+if (window.fenixDesktop?.editor) {
+  $("codeOpen").hidden = false;
+  $("codeOpen").onclick = () => window.fenixDesktop.editor();
+}
+if (window.fenixDesktop?.terminal) {
+  $("termOpen").hidden = false;
+  $("termOpen").onclick = () => window.fenixDesktop.terminal();
+}
+
+// --- calendar: month view, adding and removing events, setting work days ---
+let cal = null, calMonth = "", calDay = "", calPicked = null;  // calPicked: a Set while choosing work days
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const dayName = (iso, opts) => new Date(iso + "T12:00").toLocaleDateString([], opts);
+const clock = (t) => t ? new Date("2000-01-01T" + t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+
+async function loadCalendar() {
+  try { cal = await api("/api/calendar" + (calMonth ? "?month=" + calMonth : "")); } catch { return; }
+  if (!cal.items) return;
+  calDay = calDay || cal.today;
+  drawCalendar();
+}
+
+function drawCalendar() {
+  $("calLabel").textContent = cal.label;
+  const grid = $("calGrid"), start = new Date(cal.start + "T12:00");
+  grid.textContent = "";
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const iso = isoDay(d), items = cal.items.filter((x) => x.date === iso);
+    const cell = document.createElement("button");
+    cell.type = "button"; cell.dataset.day = iso;
+    cell.className = [iso.slice(0, 7) !== cal.month && "other", iso === cal.today && "today",
+      !calPicked && iso === calDay && "selected", !calPicked && items.some((x) => x.kind !== "event") && "work",
+      calPicked?.has(iso) && "picked"].filter(Boolean).join(" ");
+    cell.innerHTML = `<b>${d.getDate()}</b>` + items.slice(0, 3).map((x) =>
+      `<span class="${x.kind}">${esc((x.time ? clock(x.time) + " " : "") + x.title)}</span>`).join("") +
+      (items.length > 3 ? `<span>+${items.length - 3} more</span>` : "");
+    grid.appendChild(cell);
+  }
+  const chosen = cal.items.filter((x) => x.date === calDay);
+  $("calDayLabel").textContent = dayName(calDay, { weekday: "long", month: "long", day: "numeric" });
+  $("calList").innerHTML = chosen.map((x) => {
+    const when = x.time ? clock(x.time) + (x.end ? " – " + clock(x.end) : "") : "All day";
+    const repeats = x.kind === "work" || x.repeat !== "none";
+    return `<div class="item"><span>${esc(x.title)}<br><span class="line">${esc(when)}</span></span>` +
+      `<button data-del="${x.id}" title="${repeats ? "Remove just this day" : "Remove"}">×</button>` +
+      (repeats ? `<button data-all="${x.id}" title="Remove every occurrence">all</button>` : "") + `</div>`;
+  }).join("") || `<span class="line">Nothing on this day.</span>`;
+  $("calDay").hidden = !!calPicked;
+  $("calSetup").hidden = !calPicked;
+  if (calPicked) $("wkCount").textContent = `${calPicked.size} day${calPicked.size === 1 ? "" : "s"} picked`;
+}
+
+async function drawUpcoming() {
+  let d;
+  try { d = await api("/api/calendar"); } catch { return; }
+  if (!d.upcoming) return;
+  $("upcoming").innerHTML = d.upcoming.map((x) =>
+    `<div class="item"><span>${esc(x.title)}</span><span class="when">${esc(dayName(x.date, { weekday: "short", month: "short", day: "numeric" }))}` +
+    `${x.time ? " " + esc(clock(x.time)) : ""}</span></div>`).join("") ||
+    `<span class="line">Nothing on the calendar. Try "add dentist Friday at 2".</span>`;
+}
+
+async function calSend(path, body) {
+  const r = await api(path, body).catch(() => ({ ok: false, message: "Fenix isn't responding." }));
+  $("calMsg").textContent = r.message || "";
+  await loadCalendar();
+  drawUpcoming();
+  return r.ok;
+}
+
+function openCalendar(open) {
+  $("cal").classList.toggle("open", open);
+  calPicked = null; $("calMsg").textContent = "";
+  if (open) { calMonth = ""; calDay = ""; loadCalendar(); }
+}
+const shiftMonth = (by) => {
+  const [y, m] = cal.month.split("-").map(Number);
+  calMonth = isoDay(new Date(y, m - 1 + by, 1)).slice(0, 7);
+  loadCalendar();
+};
+$("calOpen").onclick = () => openCalendar(!$("cal").classList.contains("open"));
+$("calClose").onclick = () => openCalendar(false);
+$("calPrev").onclick = () => shiftMonth(-1);
+$("calNext").onclick = () => shiftMonth(1);
+$("calToday").onclick = () => { calMonth = ""; calDay = ""; loadCalendar(); };
+$("calGrid").onclick = (e) => {
+  const iso = e.target.closest("button")?.dataset.day;
+  if (!iso) return;
+  if (calPicked) calPicked.has(iso) ? calPicked.delete(iso) : calPicked.add(iso);
+  else calDay = iso;
+  drawCalendar();
+};
+$("calList").onclick = (e) => {
+  const { del, all } = e.target.dataset;
+  if (del) calSend("/api/calendar/delete", { id: del, date: calDay });
+  if (all && confirm("Remove every occurrence?")) calSend("/api/calendar/delete", { id: all });
+};
+$("logForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const ok = await calSend("/api/calendar/log", { date: calDay, clock_in: $("lgIn").value, clock_out: $("lgOut").value,
+    sick_hours: Number($("lgSick").value) || 0, holiday: $("lgHoliday").checked });
+  if (ok) $("logForm").reset();
+};
+$("calForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const ok = await calSend("/api/calendar/add", { title: $("evTitle").value, date: calDay, time: $("evTime").value,
+    end: $("evEnd").value, repeat: $("evRepeat").value, shift: $("evShift").checked });
+  if (ok) $("calForm").reset();
+};
+$("calWork").onclick = () => {
+  calPicked = new Set(); $("calMsg").textContent = "";
+  $("wkStart").value = cal.work?.time || ""; $("wkEnd").value = cal.work?.end || "";
+  drawCalendar();
+};
+$("wkCancel").onclick = () => { calPicked = null; drawCalendar(); };
+$("wkSave").onclick = async () => {
+  const dates = [...calPicked];
+  const picked = calPicked;
+  calPicked = null;
+  if (!await calSend("/api/calendar/work", { dates, time: $("wkStart").value, end: $("wkEnd").value })) {
+    calPicked = picked; drawCalendar();  // keep the choice so it can be corrected
+  }
+};
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("cal").classList.contains("open")) openCalendar(false); });
+drawUpcoming();
+setInterval(drawUpcoming, 60000);
 
 // --- live radar map (planes within 40 nm, refreshed every 5 s while Fenix is on screen) ---
 const radarEl = $("radar");
@@ -938,5 +1315,6 @@ setPanel(localStorage.getItem("fenixPanel") !== "off");
 refreshRadar();
 setInterval(refreshRadar, 5000);
 </script>
+<script src="/artifacts.js"></script>
 </body>
 </html>

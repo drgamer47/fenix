@@ -35,6 +35,7 @@ PORT = int(os.environ.get("FENIX_PORT", "47321"))  # override only for testing
 HOST = "127.0.0.1"
 URL = f"http://{HOST}:{PORT}/"
 IDLE_SHUTDOWN_SECONDS = 45
+SCREEN_WAIT_SECONDS = 10
 MAX_AUDIO_BYTES = 16000 * 2 * 60  # 60 seconds of 16 kHz 16-bit audio
 
 
@@ -134,7 +135,8 @@ class EventLog:
             event = {**event, "seq": len(self.items)}
             self.items.append(event)
             self.cond.notify_all()
-        logging.info("event %s", json.dumps(event)[:300])
+        # money matters are never written to the log
+        logging.info("event %s", f"{event.get('type')} (private)" if event.get("private") else json.dumps(event)[:300])
 
     def read_from(self, cursor: int, timeout: float) -> list[dict]:
         with self.cond:
@@ -149,6 +151,7 @@ class State:
         self.events = EventLog()
         self.busy = threading.Lock()
         self.approvals: dict[str, dict] = {}
+        self.captures: dict[str, dict] = {}  # screenshots being waited for
         self.last_ping = time.time()
         self.status_cache: dict = {"at": 0, "value": None}
         self.radar_cache: dict = {"at": 0, "value": None}
@@ -160,6 +163,9 @@ class State:
 
     def _load(self):
         from agent import Fenix
+        from fenix_tools import artifacts, screen
+        screen.capture = self.capture_screen
+        artifacts.notify = self.events.put
         self.fenix = Fenix(self.events.put, self.approve)
         self.ready.set()
         try:  # warm up Whisper so the first voice request is quick
@@ -177,11 +183,25 @@ class State:
         self.approvals.pop(approval_id, None)
         return waiter["allow"]
 
+    def capture_screen(self) -> str:
+        """Ask the desktop window for a screenshot (base64 JPEG). Nothing is saved or logged."""
+        capture_id = uuid.uuid4().hex
+        waiter = {"event": threading.Event(), "image": "", "error": ""}
+        self.captures[capture_id] = waiter
+        # "expires" stops a reloaded window from acting on an old request
+        self.events.put({"type": "screen", "id": capture_id, "expires": time.time() + SCREEN_WAIT_SECONDS})
+        waiter["event"].wait(timeout=SCREEN_WAIT_SECONDS)
+        self.captures.pop(capture_id, None)
+        if not waiter["image"]:
+            raise RuntimeError(waiter["error"] or "The Fenix window didn't send a screenshot in time.")
+        return waiter["image"]
+
     def chat(self, text: str) -> None:
         with self.busy:
             try:
                 self.ready.wait(60)
-                logging.info("turn start: %s", text[:200])
+                from fenix_tools import bank
+                logging.info("turn start: %s", "(private)" if self.fenix.private or bank.configured() else text[:200])
                 self.fenix.ask(text)
             except Exception:
                 logging.exception("turn crashed")
@@ -195,6 +215,9 @@ class State:
             self.fenix.cancel()
         for waiter in list(self.approvals.values()):  # stopping also declines any pending approval
             waiter["allow"] = False
+            waiter["event"].set()
+        for waiter in list(self.captures.values()):
+            waiter["error"] = "Stopped by the user."
             waiter["event"].set()
 
     def status(self) -> dict:
@@ -355,13 +378,40 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(STATE.radar())
                 except Exception as e:
                     self._json({"error": str(e)}, 502)
+        elif self.path.split("?")[0] == "/api/artifacts":
+            if self._allowed(True):
+                from fenix_tools import artifacts
+                wanted = self.path.partition("?id=")[2]
+                if wanted:
+                    self._json(artifacts.get(wanted) or {"error": "not found"})
+                else:
+                    self._json({"items": artifacts.listing()})
+        elif self.path.split("?")[0] == "/api/calendar":
+            if self._allowed(True):
+                from fenix_tools import events
+                month = self.path.partition("month=")[2][:7]
+                try:
+                    self._json(events.view(month))
+                except ValueError as e:
+                    self._json({"error": str(e)}, 400)
         elif self.path == "/api/lists":  # memory, reminders and watches for the side panel
             if self._allowed(True):
-                from fenix_tools import memory, reminders, store, watches
+                from fenix_tools import bank, dash, memory, reminders, store, watches
                 self._json({"memory": memory.facts(),
+                            "bank": bank.panel(),
+                            "card": dash.status(),
                             "reminders": [{"message": r["message"], "due": r["due"], "repeat": r["repeat"]}
                                           for r in reminders.upcoming()[:5]],
                             "watches": [watches._describe_watch(w) for w in store.load("watches")]})
+        elif self.path in ("/charts.js", "/artifacts.js"):
+            if self._allowed(False):
+                body = (RESOURCES / "web" / self.path[1:]).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(body)
         elif self.path == "/icon.png":  # window and taskbar icon
             if self._allowed(False):
                 body = (RESOURCES / "web" / "phoenix.png").read_bytes()
@@ -393,7 +443,29 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
+    def _terminal(self):
+        """Only the desktop app's terminal view may use this: it has a key the web page never sees."""
+        key = os.environ.get("FENIX_TERM_KEY", "")
+        given = self.headers.get("X-Fenix-Term", "")
+        if not key or self.headers.get("Host") != f"{HOST}:{PORT}" or not secrets.compare_digest(given.encode(), key.encode()):
+            return self._json({"error": "forbidden"}, 403)
+        from fenix_tools import editor, terminal
+        data = self._body()
+        if self.path == "/api/editor":
+            if "visible" in data:
+                editor.show(data["visible"])
+                return self._json({"ok": True})
+            editor.report(**{k: data[k] for k in ("folder", "file", "line", "selection", "unsaved") if k in data})
+            return self._json({"ok": True})
+        try:
+            self._json(terminal.window(**{k: data[k] for k in ("op", "shell", "data", "offset", "known", "cols", "rows") if k in data}))
+        except Exception as e:
+            logging.warning("terminal request failed: %s", type(e).__name__)
+            self._json({"error": str(e)}, 500)
+
     def do_POST(self):
+        if self.path in ("/api/terminal", "/api/editor"):
+            return self._terminal()
         if not self._allowed(True):
             return
         route, _, query = self.path.partition("?")
@@ -442,6 +514,13 @@ class Handler(BaseHTTPRequestHandler):
                 waiter["allow"] = bool(data.get("allow"))
                 waiter["event"].set()
             self._json({"ok": bool(waiter)})
+        elif self.path == "/api/screen":  # the desktop window answering a screenshot request
+            waiter = STATE.captures.get(data.get("id"))
+            if waiter:
+                waiter["image"] = str(data.get("image") or "")
+                waiter["error"] = str(data.get("error") or "")[:200]
+                waiter["event"].set()
+            self._json({"ok": bool(waiter)})
         elif self.path == "/api/stop":
             STATE.stop()
             self._json({"ok": True})
@@ -451,6 +530,50 @@ class Handler(BaseHTTPRequestHandler):
             if STATE.fenix:
                 STATE.fenix.reset()
             self._json({"ok": True})
+        elif self.path in ("/api/artifacts/data", "/api/artifacts/delete"):
+            from fenix_tools import artifacts
+            wanted = str(data.get("id", ""))
+            ok = artifacts.save_data(wanted, data.get("data")) if self.path.endswith("data") else artifacts.delete(wanted)
+            self._json({"ok": ok})
+        elif self.path in ("/api/bank/connect", "/api/bank/disconnect", "/api/bank/refresh"):
+            from fenix_tools import bank
+            try:
+                if self.path.endswith("disconnect"):
+                    bank.disconnect(str(data.get("id", "")))
+                elif self.path.endswith("refresh"):
+                    threading.Thread(target=bank.sync, args=(True,), daemon=True).start()
+                else:
+                    def show(url):  # Plaid's page opens in the browser; the full-screen window steps aside
+                        os.startfile(url)
+                        STATE.events.put({"type": "opened", "expires": time.time() + 10})
+                    bank.start_connect(show, str(data.get("id", "")))
+                self._json({"ok": True})
+            except bank.BankError as e:
+                self._json({"ok": False, "error": str(e)})
+        elif self.path == "/api/calendar/log":
+            from fenix_tools import shifts
+            try:
+                message = shifts.log_shift(data.get("date", ""), data.get("clock_in", ""), data.get("clock_out", ""),
+                                           data.get("sick_hours") or 0, bool(data.get("holiday")), bool(data.get("off")))
+                self._json({"ok": message.startswith("Saved"), "message": message})
+            except ValueError as e:
+                self._json({"ok": False, "message": str(e)})
+        elif self.path in ("/api/calendar/add", "/api/calendar/delete", "/api/calendar/work"):
+            from fenix_tools import events
+            try:
+                if self.path.endswith("add"):
+                    message = events.add_event(str(data.get("title", "")), data.get("date", ""), data.get("time", ""),
+                                               data.get("end", ""), data.get("repeat", "none"),
+                                               bool(data.get("shift")))
+                elif self.path.endswith("work"):
+                    message = events.set_work_schedule(list(data.get("dates") or []), data.get("time", ""),
+                                                       data.get("end", ""))
+                else:
+                    events.delete_id(str(data.get("id", "")), str(data.get("date", "")))
+                    message = ""
+                self._json({"ok": True, "message": message})
+            except ValueError as e:
+                self._json({"ok": False, "message": str(e)})
         elif self.path == "/api/memory/delete":
             from fenix_tools import memory
             self._json({"ok": memory.forget_id(str(data.get("id", "")))})
@@ -459,6 +582,18 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True})
         else:
             self.send_error(404)
+
+
+def bank_loop() -> None:
+    from fenix_tools import bank
+    while True:
+        time.sleep(20)
+        try:
+            if STATE.windows:  # so announcements are heard
+                for text in bank.sync():
+                    STATE.events.put({"type": "announce", "kind": "bank", "text": text, "private": True})
+        except Exception as e:
+            logging.warning("bank sync failed: %s", type(e).__name__)  # no details: they could hold account data
 
 
 def watchdog(server: ThreadingHTTPServer) -> None:
@@ -495,6 +630,7 @@ def main() -> None:
         threading.Thread(target=watchdog, args=(server,), daemon=True).start()
     threading.Thread(target=reminder_loop, daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
+    threading.Thread(target=bank_loop, daemon=True).start()
     logging.info("Fenix backend started on %s (%s, data in %s)", URL, "desktop app" if MANAGED else "browser window", DATA)
     if not MANAGED and "--no-window" not in sys.argv:
         open_window()

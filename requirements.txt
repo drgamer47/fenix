@@ -7,3 +7,5 @@ winrt-runtime
 winrt-Windows.Foundation
 winrt-Windows.Media.Control
 pyinstaller
+openpyxl
+pywinpty

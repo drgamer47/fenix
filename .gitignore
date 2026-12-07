@@ -12,4 +12,5 @@ config.json
 *.mp3
 *.wav
 keys.json
+bank.dat
 .env

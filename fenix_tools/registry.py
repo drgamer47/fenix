@@ -1,6 +1,6 @@
 """All Fenix tools in one place: the function, its JSON schema, and whether it needs approval."""
 from . import artifacts, bank, camera, computer, dash, editor, events, library, flights, homeassistant, location, media, memory, reminders, terminal, schedules, screen, shifts, spreadsheets, watches, weather
-from . import presence, views
+from . import carpin, presence, views
 
 
 def _is_website(target: str) -> bool:
@@ -203,6 +203,7 @@ TOOLS = {
                      False),
     "home_state": (homeassistant.home_state, "Full details and attributes of one Home Assistant entity.",
                    _schema({"entity_id": STR}, ["entity_id"]), False),
+    # No Allow box, by the owner's choice: asking by voice or text is the approval (see "Approval" in agent.py).
     "home_control": (homeassistant.home_control,
                      "Control a Home Assistant entity by calling a service: turn_on/turn_off/toggle, brightness and "
                      "colour (light.turn_on with data), set_temperature/set_hvac_mode (climate), open_cover/"
@@ -212,6 +213,15 @@ TOOLS = {
                               "service": {**STR, "description": "e.g. turn_on, turn_off, toggle, set_temperature"},
                               "data_json": {**STR, "description": "Optional JSON service data, e.g. {\"brightness_pct\": 40}; '' if none"}},
                              ["entity_id", "service", "data_json"]), False),
+    "car_controls": (carpin.controls,
+                     "List the car's controls in Home Assistant (start, cancel start, lock, unlock, flash lights, ...) with their "
+                     "entity_ids. They are buttons, not locks. Use it whenever the user wants to do something to the car, then "
+                     "press the right one with home_control. The user is asked for their PIN.",
+                     _schema({}), False),
+    "car_pin_setup": (carpin.setup,
+                      "Open the box where the user sets or changes the 4-digit PIN that guards the car's controls. "
+                      "Use it when they want to set up or change that PIN. You never see the PIN.",
+                      _schema({}), False),
     "home_status": (homeassistant.home_status, "Check the connection to Home Assistant.", _schema({}), False),
     "look_at_screen": (screen.look_at_screen,
                        "Take a screenshot of the monitor the user's mouse is on and look at it. Only when the user "
@@ -232,8 +242,9 @@ TOOLS = {
     "stop_tracking": (camera.stop_tracking, "Remove the tracking box.", _schema({}), False),
     "show_view": (views.show_view,
                   "Open or close a panel when the user asks: camera, code editor, terminal, library, calendar, artifacts, "
-                  "side_panel (radar, weather, money, reminders) or listening (the wake-word microphone). Opening the "
-                  "camera this way sends no picture.",
+                  "car (the car's diagnostics dashboard), side_panel (radar, weather, money, reminders), listening (the wake-word microphone) or voice (your spoken "
+                  "replies: false for 'mute', 'be quiet from now on'; true for 'you can talk again'). Opening the camera "
+                  "this way sends no picture.",
                   _schema({"view": {**STR, "enum": list(views.NAMES)}, "open": {"type": "boolean"}}, ["view", "open"]), False),
     "system_info": (computer.system_info, "Local time, OS, uptime and free disk space.", _schema({}), False),
     "list_directory": (computer.list_directory, "List files and folders in a directory. Supports ~.",

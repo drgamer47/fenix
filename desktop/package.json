@@ -1,7 +1,7 @@
 {
   "name": "fenix",
   "productName": "Fenix",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Fenix personal assistant",
   "main": "main.js",
   "private": true,
@@ -52,7 +52,9 @@
       "!node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_module_internal.*",
       "!node_modules/@mediapipe/tasks-vision/**/*.map",
       "follow.js",
-      "presence.js"
+      "presence.js",
+      "gesture.js",
+      "models/*.task"
     ],
     "extraResources": [
       {

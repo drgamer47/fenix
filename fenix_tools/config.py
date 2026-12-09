@@ -30,6 +30,9 @@ DEFAULTS = {
     "whisper_model": "base.en",
     # Fenix's speaking voice (Microsoft neural voice name).
     "tts_voice": "en-GB-RyanNeural",
+    "tts_rate": "+12%",  # how fast Fenix talks
+    # Extra words that mark a Home Assistant device as the car (the PIN guards these), e.g. ["suv"].
+    "car_words": [],
     # Tool names that run without asking first, e.g. ["run_command"]. Leave empty to be asked.
     "auto_approve": [],
 }

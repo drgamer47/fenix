@@ -31,7 +31,7 @@ GUARDED = {"bank_balances", "bank_transactions", "card_summary", "log_card_payme
 _lock = threading.RLock()
 _engine = None
 hidden = False  # the privacy cover is up; only the user's Show button clears it
-announce = None  # (text) -> None, plugged in by app.py
+announce = None  # (text, kind) -> None, plugged in by app.py
 cover = None  # () -> None, puts the cover up
 
 
@@ -155,7 +155,7 @@ def decide(me: bool, stranger: bool, now: float) -> list:
         if want["greet"] and returned and not stranger and now - _seen["greeted"] > COOLDOWN:
             actions.append("greet")
             _seen["greeted"] = now
-        _seen.update(me=now, fresh=False)
+        _seen.update(me=now, fresh=False, saw_me=now)
         return actions
     if want["hide"] and gone >= want["away"] and not hidden:
         actions.append("hide")
@@ -199,7 +199,7 @@ def _send_alert() -> None:
     except Exception as e:
         log.info("phone alert failed: %s", e)
         if announce:
-            announce("I couldn't send the alert to your phone.")
+            announce("I couldn't send the alert to your phone.", "presence")
 
 
 def look(picture: str) -> dict:
@@ -220,11 +220,33 @@ def look(picture: str) -> dict:
         if cover:
             cover()
     if "greet" in actions and announce and not hidden:
-        announce(_greeting())
+        announce(_greeting(), "presence")
     if "alert" in actions:
         threading.Thread(target=_send_alert, daemon=True).start()
     who = "you" if me else "someone else" if stranger else "not sure who" if scores else "nobody"
     return {"watching": True, "who": who, "hide": "hide" in actions}
+
+
+SIGNS = {"Thumb_Up": "thumbs up", "Thumb_Down": "thumbs down", "Open_Palm": "open palm", "Closed_Fist": "fist",
+         "Victory": "peace sign", "Pointing_Up": "pointing finger", "ILoveYou": "love-you sign"}
+
+
+def hand_sign(sign: str) -> dict:
+    """A hand sign was seen. It counts only if watching saw the user themself moments ago."""
+    name = SIGNS.get(sign)
+    if not name:
+        return {"counted": False}
+    now = time.time()
+    with _lock:
+        if not settings()["on"] or hidden or now - _seen.get("saw_me", 0) > 5:
+            return {"counted": False, "note": f"I see a {name}, but not that it's you."}
+        answered = _seen.setdefault("signs", {})
+        if now - answered.get(sign, 0) < 8:
+            return {"counted": False}
+        answered[sign] = now
+    if announce:
+        announce(f"I see your {name}, Captain.", "sign")
+    return {"counted": True, "note": f"{name.capitalize()} from you."}
 
 
 def show() -> None:

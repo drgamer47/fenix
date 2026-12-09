@@ -5,7 +5,8 @@ This only shows or hides things. Opening a panel never unlocks, runs or sends an
 from . import presence
 
 NAMES = {"camera": "camera", "code": "code editor", "terminal": "terminal", "library": "library",
-         "calendar": "calendar", "artifacts": "artifacts", "side_panel": "side panel", "listening": "listening"}
+         "calendar": "calendar", "artifacts": "artifacts", "side_panel": "side panel", "listening": "listening",
+         "voice": "voice", "car": "car dashboard"}
 
 change = None  # (view, open) -> None, plugged in by app.py
 
@@ -26,4 +27,6 @@ def show_view(view: str, open: bool = True) -> str:
     change(view, bool(open))
     if view == "listening":
         return "Listening is on." if open else "Listening is off."
+    if view == "voice":
+        return "Your replies are spoken again." if open else "You are muted: replies show as text until asked to speak again."
     return f"{'Opened' if open else 'Closed'} the {NAMES[view]}."

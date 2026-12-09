@@ -66,6 +66,10 @@ FILLER = re.compile(r"^(hey|hi|hello|ok|okay|yo|um|uh|so|and|excuse me|you there
 NOISE = re.compile(r"^(thank you|thanks|thanks for watching|you|bye|okay|ok|um|uh|hmm|mm|yeah|so|oh|ah)$", re.IGNORECASE)
 # "Fenix, stop" while Fenix is talking.
 STOP = re.compile(r"\b(stop|quiet|shut up|enough|cancel|never ?mind|hush|silence|be quiet|that's all)\b", re.IGNORECASE)
+# Without his name, only a few words that are plainly an interruption count; longer speech may be his own voice
+# coming back through the speakers, or other people talking.
+CUT_IN = re.compile(r"^((hey|ok|okay|alright) )?((stop|wait|quiet|pause|enough|hush|shut up|be quiet|hold on|never ?mind)"
+                    r"( (it|there|talking|please|a second|a sec))? ?)+$", re.IGNORECASE)
 
 
 def listen(pcm16: bytes, mode: str = "wake") -> dict:
@@ -73,17 +77,25 @@ def listen(pcm16: bytes, mode: str = "wake") -> dict:
 
     mode "wake":     only speech containing "Fenix"/"Captain" counts.
     mode "followup": just after Fenix answered, any real speech counts (no name needed).
-    mode "barge":    while Fenix is talking; only "Fenix/Captain ... stop" counts -> {"stop": True}.
+    mode "barge":    talking over Fenix. "stop", "wait"... alone, or his name with a stop word -> {"stop": True};
+                     any other real speech is the next request ("named" if it has his name in it).
     Returns {"wake": False} for anything else; that speech is discarded and its words never logged.
     {"wake": True, "text": ...} with text "" means only the name was said (so wait for the question).
     """
     text, secs, took = _transcribe(pcm16)
     bare = re.sub(r"[^\w' ]+", " ", text).strip()
     if mode == "barge":
-        if text and WAKE.search(text) and STOP.search(text):
+        words = " ".join(bare.split())
+        if text and (CUT_IN.match(words) or (WAKE.search(text) and STOP.search(text))):
             log.info("interrupted by voice (%.1fs)", took)
             return {"wake": False, "stop": True}
-        return {"wake": False}
+        if not bare or NOISE.match(bare):
+            return {"wake": False}
+        named = WAKE.search(text) is not None
+        rest = " ".join(re.sub(r"[^\w']+", " ", WAKE.sub(" ", text)).split())
+        only_name = named and (not rest or FILLER.match(rest) is not None)
+        log.info("talked over (%.1fs of speech, %.1fs to check)", secs, took)  # words not logged: may be echo
+        return {"wake": True, "text": "" if only_name else text, "named": named}
     if mode == "followup" and bare and not NOISE.match(bare) and not WAKE.search(text):
         log.info("follow-up in %.1fs of speech (%.1fs): %r", secs, took, text[:100])
         return {"wake": True, "text": text}
@@ -105,7 +117,8 @@ def synthesize(text: str) -> bytes:
 
     async def run() -> bytes:
         audio = bytearray()
-        async for chunk in edge_tts.Communicate(text, config.load().get("tts_voice", "en-GB-RyanNeural")).stream():
+        async for chunk in edge_tts.Communicate(text, config.load().get("tts_voice", "en-GB-RyanNeural"),
+                                               rate=config.load().get("tts_rate", "+12%")).stream():
             if chunk["type"] == "audio":
                 audio += chunk["data"]
         return bytes(audio)

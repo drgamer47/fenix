@@ -125,6 +125,8 @@
   .approval .row { display: flex; gap: 10px; }
   .approval .allow { border-color: var(--ok); color: var(--ok); }
   .approval .deny { border-color: var(--bad); color: var(--bad); }
+  .approval input.pin, .approval .row input { background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 150px; letter-spacing: 4px; margin-bottom: 8px; }
+  .approval .pinnote { color: var(--bad); font-size: 13px; min-height: 0; margin-bottom: 6px; }
   .approval.done { opacity: .6; } .approval.done .row { display: none; }
 
   .empty { margin: auto; text-align: center; color: var(--muted); position: relative; }
@@ -246,6 +248,27 @@
   .item .when { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
   .item button { flex: none; padding: 0 7px; font-size: 13px; line-height: 20px; color: var(--muted); background: none; }
 
+  /* Car dashboard */
+  #car { position: fixed; z-index: 1100; inset: 68px 0 0 0; background: var(--bg); display: none; overflow-y: auto; padding: 18px 26px 30px; }
+  #car.open { display: block; }
+  .car-bar { display: flex; align-items: baseline; gap: 14px; margin-bottom: 16px; }
+  .car-bar h2 { margin: 0; font-size: 20px; }
+  .car-bar .spacer { flex: 1; }
+  #carAge { color: var(--muted); font-size: 13px; }
+  .car-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  .car-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .car-card h3 { margin: 0 0 10px; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  .car-row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .car-row:first-of-type { border-top: 0; }
+  .car-row span:first-child { color: var(--muted); }
+  .car-tires { display: grid; grid-template-columns: 1fr 70px 1fr; grid-template-rows: auto auto; gap: 8px 10px; align-items: center; text-align: center; }
+  .car-tires .tire { border: 1px solid var(--line); border-radius: 10px; padding: 8px 4px; font-size: 20px; font-weight: 600; }
+  .car-tires .tire small { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+  .car-tires .tire.low { border-color: var(--bad); color: var(--bad); }
+  .car-tires .body { grid-column: 2; grid-row: 1 / 3; height: 100%; min-height: 90px; border-radius: 22px; background: var(--panel-2); border: 1px solid var(--line); }
+  #carMsg { color: var(--muted); padding: 30px 0; }
+  #carMsg:empty { display: none; }
+
   /* Calendar window */
   #cal { position: fixed; z-index: 1100; inset: 68px 0 0 0; background: var(--bg); display: none;
          grid-template-columns: 1fr 320px; color-scheme: dark; }
@@ -345,6 +368,12 @@
   <button id="newchat" title="Start a new conversation">New chat</button>
   <button id="panelToggle" title="Hide or show the side panel (radar, reminders, weather)">Hide panel</button>
 </header>
+
+<div id="car" role="dialog" aria-label="Car dashboard">
+  <div class="car-bar"><h2 id="carName">Car</h2><span id="carAge"></span><div class="spacer"></div><button id="carRefresh">Refresh</button><button id="carClose">Close</button></div>
+  <div id="carMsg"></div>
+  <div id="carBody" class="car-grid"></div>
+</div>
 
 <div id="cal" role="dialog" aria-label="Calendar">
   <div class="cal-main">
@@ -651,17 +680,56 @@ function onEvent(ev) {
       make_spreadsheet: "create a spreadsheet", edit_file: "change a file", library_open: "open a file from your library" }[ev.name] || `use ${ev.name}`;
     box.innerHTML = `<h3>Fenix wants to ${esc(action)}</h3>
       <pre>${esc(details)}</pre>
+      ${ev.pin ? '<div class="row"><input class="pin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" autocomplete="off"></div><div class="pinnote"></div>' : ""}
       <div class="row"><button class="allow">Allow</button><button class="deny">Deny</button></div>`;
     const answer = async (allow) => {
+      const pin = box.querySelector(".pin");
+      if (allow && pin) {  // the car: the PIN is checked on this PC; a wrong one lets you try again
+        const r = await api("/api/approve", { id: ev.id, allow, pin: pin.value }).catch(() => ({}));
+        pin.value = "";
+        if (r.wrong) {
+          box.querySelector(".pinnote").textContent = r.locked
+            ? "Locked for " + Math.ceil(r.locked / 60) + " minutes after wrong PINs."
+            : "Wrong PIN. " + r.left + " tries left.";
+          if (r.locked) { box.classList.add("done"); box.querySelector("h3").textContent += " (locked)"; }
+          return;
+        }
+        box.classList.add("done");
+        box.querySelector("h3").textContent += " (allowed)";
+        return;
+      }
       box.classList.add("done");
       box.querySelector("h3").textContent += allow ? " (allowed)" : " (denied)";
       await api("/api/approve", { id: ev.id, allow });
     };
+    box.querySelector(".pin")?.addEventListener("keydown", (e) => { if (e.key === "Enter") answer(true); });
     box.querySelector(".allow").onclick = () => answer(true);
     box.querySelector(".deny").onclick = () => answer(false);
     add(box);
-    box.querySelector(".deny").focus();
+    (box.querySelector(".pin") || box.querySelector(".deny")).focus();
     window.fenixDesktop?.show();  // a voice request may need approval while Fenix is hidden in the tray
+  } else if (ev.type === "carpin") {  // the box for setting the car PIN; it is never typed into the chat
+    const box = div("approval", "");
+    const field = (cls, label) => `<div class="row"><input class="${cls}" type="password" inputmode="numeric" maxlength="4" placeholder="${label}" autocomplete="off"></div>`;
+    box.innerHTML = `<h3>${ev.has_pin ? "Change the car PIN" : "Set a car PIN"}</h3>
+      <pre>4 digits. Fenix needs it every time he starts, locks or unlocks the car. It stays on this PC and never goes through the chat.</pre>
+      ${ev.has_pin ? field("old", "Current PIN") : ""}${field("new", "New PIN")}${field("again", "New PIN again")}
+      <div class="pinnote"></div><div class="row"><button class="allow">Save</button><button class="deny">Cancel</button></div>`;
+    const note = box.querySelector(".pinnote"), val = (c) => box.querySelector("." + c)?.value || "";
+    box.querySelector(".allow").onclick = async () => {
+      const r = await api("/api/carpin", { old: val("old"), new: val("new"), again: val("again") }).catch(() => ({ error: "Fenix isn't responding." }));
+      box.querySelectorAll("input").forEach((i) => { i.value = ""; });
+      if (!r.ok) { note.textContent = r.error || "Couldn't save."; return; }
+      box.classList.add("done");
+      box.querySelector("h3").textContent += " (saved)"; note.textContent = "";
+      add(div("msg fenix", "<p>Saved.</p>" + (r.guarded?.length
+        ? "<p>The PIN now guards: " + r.guarded.map(esc).join(", ") + ".</p>"
+        : "<p>I couldn't find any car controls to guard. Say the word and I'll look into it.</p>")));
+    };
+    box.querySelector(".deny").onclick = () => { box.classList.add("done"); box.querySelector("h3").textContent += " (cancelled)"; };
+    add(box);
+    box.querySelector("input").focus();
+    window.fenixDesktop?.show();
   } else if (ev.type === "reply") {
     const reply = div("msg fenix", markdown(ev.text || "(no reply)"));
     if (reply.querySelector(".viz, table")) reply.classList.add("wide");
@@ -673,7 +741,7 @@ function onEvent(ev) {
   } else if (ev.type === "privacy") {
     setCover(ev.hidden);
   } else if (ev.type === "announce") {  // a reminder or flight alert, spoken without being asked
-    add(div("announce", `<span class="badge">${ev.kind === "flight" ? "Flight alert" : ev.kind === "bank" ? "Bank" : ev.kind === "presence" ? "Welcome" : "Reminder"}</span>${esc(ev.text)}`));
+    add(div("announce", `<span class="badge">${ev.kind === "flight" ? "Flight alert" : ev.kind === "bank" ? "Bank" : ev.kind === "presence" ? "Welcome" : ev.kind === "sign" ? "Hand sign" : "Reminder"}</span>${esc(ev.text)}`));
     chime();
     if (!(ev.private && !$("cover").hidden)) setTimeout(() => speak(ev.text), 450);  // nothing private aloud while hidden
     refreshLists();
@@ -688,15 +756,21 @@ function onEvent(ev) {
 // Asked of Fenix: show or hide one of the panels.
 function setView(view, open) {
   const d = window.fenixDesktop;
-  if (open && view !== "listening") d?.show?.();  // never open something (above all the camera) out of sight
+  if (open && view !== "listening" && view !== "voice") d?.show?.();  // never open something (above all the camera) out of sight
   if (view === "camera") d?.camera?.(open);
   else if (view === "code") d?.editor?.(open);
   else if (view === "terminal") d?.terminal?.(open);
   else if (view === "library") d?.library?.(open);
   else if (view === "calendar") openCalendar(open);
+  else if (view === "car") openCar(open);
   else if (view === "artifacts") open ? window.fenixArtifacts.open() : window.fenixArtifacts.close();
   else if (view === "side_panel") setPanel(open);
   else if (view === "listening" && !!listener !== open) $("listen").click();
+  else if (view === "voice") {
+    voiceOn = open;
+    localStorage.setItem("fenixSpeak", open ? "on" : "off");
+    if (!open) stopSpeaking();
+  }
 }
 
 async function sendScreen(id, source = "screen", label = "") {
@@ -963,25 +1037,78 @@ function speakable(md) {
 let speechAudio = null, speechToken = 0;
 let speaking = false, spokeAt = 0;  // so the listener doesn't hear Fenix's own voice
 function doneSpeaking() { speaking = false; spokeAt = performance.now(); }
+let voiceOn = localStorage.getItem("fenixSpeak") !== "off";  // the user can ask Fenix to go quiet
+// The first sentence is voiced on its own so Fenix starts at once; the rest follows in a few larger pieces.
+function pieces(text) {
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  const out = sentences.slice(0, 1);
+  for (const s of sentences.slice(1)) {
+    if (out.length > 1 && out[out.length - 1].length + s.length < 260) out[out.length - 1] += " " + s;
+    else out.push(s);
+  }
+  return out;
+}
+
+// Talking over Fenix: he pauses at once, then either drops the answer (it was a request) or carries on (it wasn't).
+let held = false, releaseSpeech = null, spokenWords = "";
+const plain = (s) => (s.toLowerCase().match(/[a-z0-9']+/g) || []).join(" ");
+function holdSpeech() {
+  if (!speaking || held) return;
+  held = true;
+  speechAudio?.pause(); speechSynthesis.pause();
+}
+function resumeSpeech() {
+  if (!held) return;
+  held = false;
+  if (speechAudio && !speechAudio.ended) speechAudio.play().catch(() => releaseSpeech?.());
+  speechSynthesis.resume();
+}
+// Was that just his own voice coming back through the microphone?
+function isEcho(heard) {
+  const words = plain(heard).split(" ").filter(Boolean);
+  const mine = " " + spokenWords + " ";
+  if (words.length < 2) return !!words.length && mine.includes(" " + words[0] + " ");
+  const pairs = words.slice(1).map((word, i) => " " + words[i] + " " + word + " ");
+  return pairs.filter((pair) => mine.includes(pair)).length / pairs.length >= 0.5;
+}
+
 async function speak(text) {
   stopSpeaking();
-  const clean = speakable(text).trim();
-  if (!clean) return;
+  if (!voiceOn) return doneSpeaking();
+  const parts = pieces(speakable(text).trim());
+  if (!parts.length) return;
   const mine = ++speechToken;
   speaking = true;
-  try {
-    const res = await fetch("/api/tts", {
+  spokenWords = plain(parts.join(" "));
+  const voiced = (part) => {
+    const audio = fetch("/api/tts", {
       method: "POST", headers: { "Content-Type": "application/json", "X-Fenix-Token": TOKEN },
-      body: JSON.stringify({ text: clean }) });
-    if (!res.ok) throw new Error("tts " + res.status);
-    const url = URL.createObjectURL(await res.blob());
-    if (mine !== speechToken) return;  // something newer started, or speech was stopped
-    speechAudio = new Audio(url);
-    speechAudio.onended = () => { URL.revokeObjectURL(url); if (mine === speechToken) doneSpeaking(); };
-    await speechAudio.play();
-  } catch (e) {
-    if (mine === speechToken) speakLocally(clean);  // offline or service problem: use a built-in voice
+      body: JSON.stringify({ text: part }) })
+      .then((res) => { if (!res.ok) throw new Error("tts " + res.status); return res.blob(); });
+    audio.catch(() => {});  // handled when its turn comes
+    return audio;
+  };
+  let next = voiced(parts[0]);
+  for (let i = 0; i < parts.length; i++) {
+    let url;
+    try {
+      const blob = await next;
+      if (mine !== speechToken) return;  // something newer started, or speech was stopped
+      next = i + 1 < parts.length ? voiced(parts[i + 1]) : null;  // made while this one plays
+      url = URL.createObjectURL(blob);
+      speechAudio = new Audio(url);
+      const finished = new Promise((done) => { releaseSpeech = speechAudio.onended = speechAudio.onerror = done; });
+      if (!held) await speechAudio.play();  // held: resumeSpeech starts it
+      await finished;
+    } catch (e) {
+      if (mine === speechToken) speakLocally(parts.slice(i).join(" "));  // offline or service problem
+      return;
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+    if (mine !== speechToken) return;
   }
+  doneSpeaking();
 }
 function speakLocally(text) {
   speechSynthesis.cancel();
@@ -1000,6 +1127,8 @@ function speakLocally(text) {
 }
 function stopSpeaking() {
   speechToken++;
+  held = false;
+  releaseSpeech?.();
   if (speechAudio) { speechAudio.pause(); speechAudio = null; }
   speechSynthesis.cancel();
   if (speaking) doneSpeaking();
@@ -1022,7 +1151,7 @@ const FOLLOWUP_MS = 8000;  // after Fenix finishes talking, a follow-up needs no
 //   "wake"     normal: only speech with "Fenix" or "Captain" counts
 function listenMode() {
   if (rec || !listener) return "off";
-  if (speaking || busy) return listener.inFlight >= 1 ? "off" : "barge";
+  if (speaking || busy) return listener.inFlight >= 2 ? "off" : "barge";
   const since = performance.now() - spokeAt;
   if (since < 700) return "off";  // the tail of Fenix's own voice
   if (listener.inFlight >= 2) return "off";
@@ -1056,14 +1185,14 @@ async function startListener() {
   source.connect(node); node.connect(sink); sink.connect(ctx.destination);
 
   // preroll keeps the last ~0.5 s so the start of a word isn't clipped when speech begins
-  listener = { ctx, stream, preroll: [], seg: null, inFlight: 0 };
+  listener = { ctx, stream, preroll: [], seg: null, inFlight: 0, cutIn: 0.025 };  // cutIn: how loud talking over him is
   node.port.onmessage = (e) => {
     const L = listener; if (!L) return;
     const buf = e.data, now = performance.now();
     const mode = listenMode();
     if (mode === "off") { L.preroll = []; L.seg = null; listenBtn.classList.remove("hearing"); return; }
     let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-    const loud = Math.sqrt(sum / buf.length) > 0.015;
+    const loud = Math.sqrt(sum / buf.length) > (speaking && !held ? L.cutIn : 0.015);
     if (!L.seg) {
       L.preroll.push(buf); if (L.preroll.length > 64) L.preroll.shift();  // 64 x 128 samples = 0.5 s
       if (loud) { L.seg = { chunks: L.preroll, started: now, lastLoud: now, loudMs: 0, mode }; L.preroll = []; }
@@ -1071,7 +1200,9 @@ async function startListener() {
     }
     const s = L.seg; s.chunks.push(buf);
     if (loud) { s.lastLoud = now; s.loudMs += 8; }
+    if (speaking && s.loudMs >= 240) { s.mode = "barge"; holdSpeech(); }  // someone is talking over him
     listenBtn.classList.add("hearing");
+    // A stretch of speech ends after 0.9 s of quiet, or at 15 s.
     // A stretch of speech ends after 0.9 s of quiet, or at 15 s.
     if (now - s.lastLoud > 900 || now - s.started > 15000) {
       L.seg = null; listenBtn.classList.remove("hearing");
@@ -1096,6 +1227,33 @@ function toPcm(chunks) {
   return pcm;
 }
 
+// What was said while Fenix was talking or working.
+async function cutIn(L, j) {
+  if (j.ok && j.stop) {  // "stop": quiet now, and stop working if it's mid-request
+    stopSpeaking();
+    if (busy) stop();
+    return;
+  }
+  const real = !!(j.ok && j.wake) && !isEcho(j.text);
+  if (speaking) {
+    if (!real) {  // his own voice or a noise: carry on, and need it a bit louder next time
+      if (held) L.cutIn = Math.min(L.cutIn * 1.4, 0.12);
+      if (!L.seg) resumeSpeech();
+      return;
+    }
+    stopSpeaking();
+  } else if (busy && !(real && j.named)) {
+    return;  // while he is working, only speech with his name in it takes over
+  }
+  if (!real || rec) return;
+  if (busy) {
+    stop();
+    for (let i = 0; i < 100 && busy; i++) await new Promise((r) => setTimeout(r, 200));
+  }
+  if (j.text) ask(j.text, true);
+  else { chime(); setTimeout(startRecording, 300); }  // just his name
+}
+
 async function checkForWakeWord(chunks, mode = "wake") {
   const L = listener; if (!L) return;
   L.inFlight++;
@@ -1105,15 +1263,12 @@ async function checkForWakeWord(chunks, mode = "wake") {
       method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Fenix-Token": TOKEN }, body: toPcm(chunks).buffer });
     checkRestarted(res);
     const j = await res.json();
-    if (j.ok && j.stop) {  // "Fenix, stop": quiet now, and stop working if it's mid-request
-      stopSpeaking();
-      if (busy) stop();
-      return;
-    }
+    if (mode === "barge") return await cutIn(L, j);
     if (!j.ok || !j.wake || busy || rec) return;
     if (j.text) { ask(j.text, true); }             // "Captain, what's the weather?"
     else { chime(); setTimeout(startRecording, 300); }  // just "Hey Fenix": chime, then listen for the question
   } catch (e) {
+    resumeSpeech();
     /* a missed wake word isn't worth an error message */
   } finally {
     if (L) L.inFlight--;
@@ -1303,6 +1458,37 @@ async function calSend(path, body) {
   drawUpcoming();
   return r.ok;
 }
+
+// The car dashboard: read-only readings. GM sends fresh ones about every 30 minutes, so "updated" shows their age.
+let carTimer = null;
+async function loadCar() {
+  let car;
+  try { car = await api("/api/car"); } catch { car = { error: "I couldn't read the car from Home Assistant. Is it running?" }; }
+  if (!$("car").classList.contains("open")) return;
+  if (car.error || !car.count) {
+    $("carMsg").textContent = car.error || "I couldn't find the car's readings in Home Assistant.";
+    $("carBody").innerHTML = "";
+    return;
+  }
+  $("carMsg").textContent = "";
+  $("carName").textContent = car.car;
+  const ago = car.updated ? Math.max(0, Math.round((Date.now() - Date.parse(car.updated)) / 60000)) : null;
+  $("carAge").textContent = ago === null ? "" : "Updated " + (ago < 1 ? "just now" : ago < 90 ? ago + " min ago" : Math.round(ago / 60) + " h ago");
+  const row = (i) => `<div class="car-row"><span>${esc(i.label)}</span><span>${esc(i.value)}${i.unit ? " " + esc(i.unit) : ""}</span></div>`;
+  const tire = (k, name) => { const t = car.tires[k]; return t ? `<div class="tire${t.low ? " low" : ""}"><small>${name}</small>${esc(t.value)} <small>${esc(t.unit)}${t.low ? " - low" : ""}</small></div>` : `<div class="tire"><small>${name}</small>-</div>`; };
+  const tires = Object.keys(car.tires).length
+    ? `<div class="car-card"><h3>Tires</h3><div class="car-tires">${tire("FL", "Front left")}<div class="body"></div>${tire("FR", "Front right")}${tire("RL", "Rear left")}${tire("RR", "Rear right")}</div></div>` : "";
+  const groups = car.groups.map((g) => `<div class="car-card"><h3>${esc(g.name)}</h3>${g.items.map(row).join("")}</div>`);
+  $("carBody").innerHTML = (groups.slice(0, 1).join("") + tires + groups.slice(1).join(""));
+}
+function openCar(open) {
+  $("car").classList.toggle("open", open);
+  clearInterval(carTimer);
+  if (open) { $("carMsg").textContent = "Loading..."; loadCar(); carTimer = setInterval(loadCar, 60000); }
+}
+$("carClose").onclick = () => openCar(false);
+$("carRefresh").onclick = loadCar;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("car").classList.contains("open")) openCar(false); });
 
 function openCalendar(open) {
   $("cal").classList.toggle("open", open);

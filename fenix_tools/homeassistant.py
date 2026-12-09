@@ -219,6 +219,10 @@ def home_control(entity_id: str, service: str, data_json: str = "") -> str:
     _api("POST", f"services/{api_domain}/{service}", {"entity_id": entity_id, **extra})
     if service == "select_source" and extra.get("source") != "Home":
         _app_opened = time.monotonic()
+    if domain in ("script", "scene", "button"):
+        # HA only says it started this; whether the steps inside worked (an Echo, a plug...) is not reported back.
+        return (f"Started {entity_id}. Home Assistant doesn't report whether its steps worked, so the result isn't "
+                "confirmed: say you ran it, and ask the user to tell you if nothing happened.")
     try:
         after = _api("GET", f"states/{entity_id}")
         return f"Done. {_name(after)} is now {_brief_state(after)}."

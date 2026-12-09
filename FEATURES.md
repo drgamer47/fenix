@@ -13,7 +13,7 @@ the sentence: "Captain, what's the weather?", "What's overhead, Fenix?".
 * **Push-to-talk**: mic button or Ctrl+Space in the window, or tray icon → Talk to Fenix.
 * **Follow-ups**: for 8 seconds after Fenix answers, just ask: "What about tomorrow?" (no name needed; the button
 shows "Go ahead...").
-* **Interrupt**: "Fenix, stop" or "Captain, that's enough" while it's talking or working.
+* **Interrupt**: just talk over it with your next request, or say "stop". While it's working, use its name.
 * **Private listening**: speech is recognized on this PC (Whisper); speech without a wake word is discarded and never
 logged. Toggle with the **Listening** button.
 * **Spoken replies** in Ryan's British voice. Esc stops speaking.
@@ -21,6 +21,7 @@ logged. Toggle with the **Listening** button.
 ### Memory
 
 * "Remember my home airport is KIND": Fenix keeps facts about you across chats and restarts and uses them naturally.
+* He also picks things up as you talk. He doesn't save passwords, account numbers, health or work details on his own.
 * "Forget my home airport", or click × in the **Fenix remembers** panel.
 
 ### Reminders \& timers
@@ -90,6 +91,8 @@ the calendar. Set up once by telling Fenix your pay rules.
 ### Watching and recognizing (off until you switch it on)
 - In the camera panel, press Watch, then Learn my face. Each part has its own switch.
 - Greets you with today's calendar and reminders when you come back.
+- Answers hand signs (thumbs up and down, open palm, fist, peace, pointing, love-you) when he sees it's you. You can
+  also teach him your own thumbs up.
 - Sends a phone alert (Home Assistant app) when someone else is there and you aren't.
 - Hides the screen and locks the library after you've been away; money tools stay off until you press Show.
 - Runs on your PC. Your face is stored encrypted; no pictures are kept. It never unlocks anything.
@@ -195,6 +198,20 @@ another device; on the same PC it uses http://localhost:8123).
 ## Version history
 
 ### Unreleased
+
+### v1.0.8 (2026-12-09)
+- Scripts, scenes and buttons: Fenix says he ran them, not that they worked (Home Assistant does not report the result).
+- Car dashboard: ask him to open it. Fuel, range, tires, oil, battery, mileage and more, from Home Assistant; read-only.
+- Car controls need a 4-digit PIN: typed into a box in the window (never the chat), checked on this PC, locks after 3 wrong tries. Diagnostics stay free. Ask him to "set the car PIN".
+- Fenix starts talking much sooner and speaks a little faster.
+- Talk over him: he goes quiet at once and answers what you said instead. "Stop" just stops him; Esc too.
+- Hand signs: Fenix answers seven of them, and learns your thumbs up if you teach it; only when he sees it's you.
+- Fenix learns about you as you talk, without being told to remember. He skips passwords, account numbers, health,
+  other people's private matters and work. Remove any note with the × under "Fenix remembers".
+- "Turn your voice off" / "you can talk again": Fenix replies in text only until asked, even after a restart.
+- Asking by voice or text is your approval for home controls; Fenix never acts on instructions found in pages, files or pictures.
+- Added DISCLAIMER.md.
+- Fenix also looks for a device among your scripts and scenes (a lamp on a smart plug is often one) before saying it isn't there.
 
 ### v1.0.7 (2026-12-07)
 - Decluttered top bar: only New chat. Ask Fenix to open or close the camera, code editor, terminal, library,

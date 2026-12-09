@@ -58,5 +58,5 @@ def prompt_block() -> str:
     items = facts()
     if not items:
         return "Long-term memory: nothing saved yet."
-    return "Long-term memory (facts the user told you to keep; use them naturally):\n" + \
+    return "Long-term memory (facts about the user from your conversations; use them naturally):\n" + \
         "\n".join(f"- {it['text']}" for it in items)

@@ -300,7 +300,7 @@ ipcMain.handle("camera:track", async (e, label) => {
 });
 
 // The camera page and the tracker's files are served from the app itself (a plain file page can't load them).
-const CAMERA_FILES = /^(presence\.js|follow\.js|camera\.html|camera\.js|tracker\.js|models\/[\w.-]+\.tflite|node_modules\/@mediapipe\/tasks-vision\/[\w./-]+)$/;
+const CAMERA_FILES = /^(gesture\.js|presence\.js|follow\.js|camera\.html|camera\.js|tracker\.js|models\/[\w.-]+\.(tflite|task)|node_modules\/@mediapipe\/tasks-vision\/[\w./-]+)$/;
 const FILE_TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm" };
 
 async function serveCamera(request) {

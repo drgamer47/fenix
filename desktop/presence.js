@@ -71,6 +71,7 @@
     else if (r.watching && current.on) say("Watching. I see: " + r.who + ".");
   }
 
+  window.watching = () => !!current.on;  // for the thumbs up
   send({}).then(show);
   setInterval(tick, 1500);
 })();

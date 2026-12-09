@@ -167,15 +167,16 @@ class State:
     def _load(self):
         from agent import Fenix
         from fenix_tools import artifacts, camera, screen
-        from fenix_tools import presence, views
+        from fenix_tools import carpin, presence, views
         screen.capture = self.capture_screen
         camera.capture = lambda: self.capture_screen("camera")
         camera.track = lambda thing: self.capture_screen("track", label=thing)
         camera.untrack = lambda: self.events.put({"type": "track_off", "expires": time.time() + 10})
+        carpin.show = lambda has_pin: self.events.put({"type": "carpin", "has_pin": has_pin, "private": True})
         views.change = lambda view, open: self.events.put({"type": "view", "view": view, "open": open,
                                                           "expires": time.time() + 10})
         artifacts.notify = self.events.put
-        presence.announce = lambda text: self.events.put({"type": "announce", "kind": "presence", "text": text, "private": True})
+        presence.announce = lambda text, kind: self.events.put({"type": "announce", "kind": kind, "text": text, "private": True})
         presence.cover = lambda: self.events.put({"type": "privacy", "hidden": True})
         self.fenix = Fenix(self.events.put, self.approve)
         self.ready.set()
@@ -185,11 +186,11 @@ class State:
         except Exception:
             logging.exception("Whisper failed to load")
 
-    def approve(self, name: str, args: dict) -> bool:
+    def approve(self, name: str, args: dict, pin: bool = False) -> bool:
         approval_id = uuid.uuid4().hex
-        waiter = {"event": threading.Event(), "allow": False}
+        waiter = {"event": threading.Event(), "allow": False, "pin": pin}
         self.approvals[approval_id] = waiter
-        self.events.put({"type": "approval", "id": approval_id, "name": name, "args": args,
+        self.events.put({"type": "approval", "id": approval_id, "name": name, "args": args, "pin": pin,
                          **({"private": True} if self.fenix.private else {})})
         waiter["event"].wait(timeout=300)  # no answer in 5 minutes = declined
         self.approvals.pop(approval_id, None)
@@ -399,6 +400,13 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(artifacts.get(wanted) or {"error": "not found"})
                 else:
                     self._json({"items": artifacts.listing()})
+        elif self.path == "/api/car":  # the car dashboard: read-only diagnostics from Home Assistant
+            if self._allowed(True):
+                from fenix_tools import car
+                try:
+                    self._json(car.readings())
+                except Exception as e:
+                    self._json({"error": str(e)[:200]}, 502)
         elif self.path.split("?")[0] == "/api/calendar":
             if self._allowed(True):
                 from fenix_tools import events
@@ -472,6 +480,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(presence.look(str(data["frame"])))
                 if "learn" in data:
                     return self._json(presence.learn(list(data["learn"])))
+                if "sign" in data:
+                    return self._json(presence.hand_sign(str(data["sign"])))
                 if data.get("forget"):
                     return self._json(presence.forget())
                 if data.get("test"):
@@ -628,10 +638,20 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True})
         elif self.path == "/api/approve":
             waiter = STATE.approvals.get(data.get("id"))
+            if waiter and waiter["pin"] and data.get("allow"):  # the car: checked here, so the PIN never leaves this PC
+                from fenix_tools import carpin
+                result = carpin.check(str(data.get("pin") or ""))
+                if not result["ok"]:
+                    if "left" not in result:  # locked: give up on this request
+                        waiter["event"].set()
+                    return self._json({"ok": True, "wrong": True, **{k: v for k, v in result.items() if k in ("left", "locked")}})
             if waiter:
                 waiter["allow"] = bool(data.get("allow"))
                 waiter["event"].set()
             self._json({"ok": bool(waiter)})
+        elif self.path == "/api/carpin":  # the PIN box: set or change the car PIN
+            from fenix_tools import carpin
+            self._json(carpin.set_pin(str(data.get("new") or ""), str(data.get("again") or ""), str(data.get("old") or "")))
         elif self.path == "/api/screen":  # the desktop window answering a screenshot request
             waiter = STATE.captures.get(data.get("id"))
             if waiter:

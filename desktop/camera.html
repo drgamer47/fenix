@@ -23,6 +23,7 @@
   #watchBox { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; background: #160f0b; border-top: 1px solid #3a251a; }
   #watchBox[hidden] { display: none; }
   #watchBox div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #gestureNote { color: #cbb7a5; font-size: 13px; }
   #watchNote { color: #ffb35c; font-size: 13px; }
   #watch.active { border-color: #ff8a3d; color: #ffb35c; }
   #status { flex: 1 1 220px; color: #cbb7a5; font-size: 13px; }
@@ -40,6 +41,9 @@
       <select id="w-away"><option value="30">after 30 seconds</option><option value="60">after 1 minute</option>
         <option value="120">after 2 minutes</option><option value="300">after 5 minutes</option></select></div>
     <span id="watchNote"></span>
+    <label><input type="checkbox" id="w-signs"> Answer my hand signs (while watching)</label>
+    <div><button id="teach">Teach thumbs up</button><button id="unteach" hidden>Forget it</button></div>
+    <span id="gestureNote"></span>
   </section>
   <footer>
     <button class="main" id="ask" disabled>Ask about this</button>
@@ -49,5 +53,6 @@
   <script src="camera.js"></script>
   <script src="presence.js"></script>
   <script type="module" src="tracker.js"></script>
+  <script type="module" src="gesture.js"></script>
 </body>
 </html>

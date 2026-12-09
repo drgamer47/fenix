@@ -198,6 +198,7 @@ another device; on the same PC it uses http://localhost:8123).
 ## Version history
 
 ### Unreleased
+- Correction to the 1.0.8 note: reading the car's sensors (fuel, tires, oil, battery) is free, but every car command needs the PIN, including the Diagnostics buttons that ask the car for fresh readings.
 
 ### v1.0.8 (2026-12-09)
 - Scripts, scenes and buttons: Fenix says he ran them, not that they worked (Home Assistant does not report the result).

@@ -1,7 +1,7 @@
 """Exposes Fenix's location, weather and flight tools to Claude Code / Claude Desktop as an MCP server.
 
 Claude Code already has its own file, shell and web tools, so only the extra abilities are shared here.
-Register with:  claude mcp add fenix -- C:\\Users\\hull9\\fenix\\.venv\\Scripts\\python.exe C:\\Users\\hull9\\fenix\\mcp_server.py
+Register with:  claude mcp add fenix -- C:\\Users\\YOURUSERNAME\\fenix\\.venv\\Scripts\\python.exe C:\\Users\\YOURUSERNAME\\fenix\\mcp_server.py
 """
 from mcp.server.fastmcp import FastMCP
 

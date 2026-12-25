@@ -22,7 +22,13 @@ SETUP = (
     "function global:prompt { $ok = $?; \"$([char]27)]633;D;$ok$([char]7)PS $($PWD.Path)> \" };"
     "if (Get-Command PSConsoleHostReadLine -ErrorAction SilentlyContinue) {"
     " function global:PSConsoleHostReadLine {"
-    " $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext);"
+    # Which PSReadLine a Windows PowerShell loads depends on the PC (PowerShell 7's installer puts its newer one on the
+    # system module path), and its ReadLine takes 2 or 3 arguments. Try the new form, then the old one; if neither
+    # works, pause so a failure can never turn into a flood of empty prompts.
+    " $ok = $?; $rl = [Microsoft.PowerShell.PSConsoleReadLine];"
+    " try { $line = $rl::ReadLine($Host.Runspace, $ExecutionContext, $ok) }"
+    " catch { try { $line = $rl::ReadLine($Host.Runspace, $ExecutionContext) }"
+    " catch { Start-Sleep -Milliseconds 500; $line = '' } };"
     " [Console]::Write(\"$([char]27)]633;C$([char]7)\"); $line } }"
 )
 

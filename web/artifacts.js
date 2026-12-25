@@ -16,7 +16,7 @@
     const data = JSON.stringify(artifact.data ?? null).replace(/</g, "\\u003c");
     const bridge = `window.fenix={data:${data},save(d){this.data=d;parent.postMessage({fenixSave:d},"*")}};`;
     return `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}">` +
-      `<style>${BASE_STYLE}</style><script>${bridge}<\/script>${artifact.html}`;
+      `<style>${BASE_STYLE}</style><script>${bridge}<\/script><body>${artifact.html}`;  // body open, so scripts can use document.body
   }
 
   async function flush() {  // send the newest saved data to Fenix

@@ -53,19 +53,41 @@ def _path(p: str) -> Path:
     return Path(_expand(p)).resolve()
 
 
+def drives() -> list:
+    """One line per drive: letter, kind, size, used, free. A locked or empty drive is said to be so, never shown as 0."""
+    if os.name != "nt":
+        return []
+    kinds = {2: "removable", 3: "internal", 4: "network", 5: "disc", 6: "RAM disk"}
+    mask, gb, lines = ctypes.windll.kernel32.GetLogicalDrives(), 1024 ** 3, []
+    for i in range(26):
+        if not mask >> i & 1:
+            continue
+        root = f"{chr(65 + i)}:\\"
+        kind = kinds.get(ctypes.windll.kernel32.GetDriveTypeW(root), "other")
+        try:
+            total, used, free = shutil.disk_usage(root)
+        except OSError:
+            total = 0
+        if total <= 0:
+            lines.append(f"Drive {root} ({kind}): not readable right now (locked, e.g. by BitLocker, or no media). "
+                         "Its size and free space are unknown, NOT zero.")
+        else:
+            lines.append(f"Drive {root} ({kind}): {total / gb:.0f} GB total, {used / gb:.0f} GB used, "
+                         f"{free / gb:.0f} GB free")
+    return lines
+
+
 def system_info() -> str:
-    """Get the computer's status: local time, OS, uptime, and disk space."""
+    """Get the computer's status: local time, OS, uptime, and the size, used and free space of every drive."""
     uptime_s = ctypes.windll.kernel32.GetTickCount64() // 1000 if os.name == "nt" else 0
     h, m = divmod(uptime_s // 60, 60)
-    total, used, free = shutil.disk_usage(Path.home().anchor)
-    gb = 1024 ** 3
-    return (
-        f"Local time: {datetime.datetime.now().strftime('%A %B %d %Y, %I:%M %p')}\n"
-        f"Computer: {platform.node()} running {platform.system()} {platform.release()} ({platform.version()})\n"
-        f"Uptime: {h}h {m}m\n"
-        f"Disk {Path.home().anchor}: {free / gb:.0f} GB free of {total / gb:.0f} GB\n"
-        f"User folder: {Path.home()}"
-    )
+    return "\n".join([
+        f"Local time: {datetime.datetime.now().strftime('%A %B %d %Y, %I:%M %p')}",
+        f"Computer: {platform.node()} running {platform.system()} {platform.release()} ({platform.version()})",
+        f"Uptime: {h}h {m}m",
+        *drives(),
+        f"User folder: {Path.home()}",
+    ])
 
 
 def list_directory(path: str = "~") -> str:

@@ -199,6 +199,10 @@ another device; on the same PC it uses http://localhost:8123).
 
 ### Unreleased
 
+### v1.0.11 (2026-12-25)
+- Disk space: asking about a drive now lists every drive with its size, used and free space, and says plainly when one is locked (e.g. by BitLocker) instead of showing 0. Fenix is also told to double-check suspicious command results and that wmic doesn't exist.
+- Fixed: artifacts whose script uses document.body (common from the local model) no longer show a blank page.
+
 ### v1.0.10 (2026-12-25)
 - Fixed: the built-in terminal no longer floods with empty prompts (and no longer confuses Fenix) on PCs that have PowerShell 7 installed. Its newer line editor was breaking the terminal's setup.
 

@@ -246,7 +246,7 @@ TOOLS = {
                   "replies: false for 'mute', 'be quiet from now on'; true for 'you can talk again'). Opening the camera "
                   "this way sends no picture.",
                   _schema({"view": {**STR, "enum": list(views.NAMES)}, "open": {"type": "boolean"}}, ["view", "open"]), False),
-    "system_info": (computer.system_info, "Local time, OS, uptime and free disk space.", _schema({}), False),
+    "system_info": (computer.system_info, "Local time, OS, uptime and the size, used and free space of every drive (use this for any disk-space question).", _schema({}), False),
     "list_directory": (computer.list_directory, "List files and folders in a directory. Supports ~.",
                        _schema({"path": STR}), False),
     "read_file": (computer.read_file, "Read a text file. Supports ~.", _schema({"path": STR}, ["path"]), False),

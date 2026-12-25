@@ -198,6 +198,9 @@ another device; on the same PC it uses http://localhost:8123).
 ## Version history
 
 ### Unreleased
+
+### v1.0.9 (2026-12-25)
+- Local brain (free, private): run Fenix on a model on your own PC instead of Claude, through LM Studio (gpt-oss-20b for chat and tools, Gemma 4 for pictures). Say "use the local model" or "switch back to Claude". Web search uses Wikipedia, or Brave Search if you add a free key. A bit less sharp than Claude; asking about a picture takes a few seconds longer while the models swap.
 - Correction to the 1.0.8 note: reading the car's sensors (fuel, tires, oil, battery) is free, but every car command needs the PIN, including the Diagnostics buttons that ask the car for fresh readings.
 
 ### v1.0.8 (2026-12-09)

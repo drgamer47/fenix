@@ -12,3 +12,4 @@ pywinpty
 opencv-python-headless
 fido2
 cryptography
+truststore

@@ -1,5 +1,5 @@
 """All Fenix tools in one place: the function, its JSON schema, and whether it needs approval."""
-from . import artifacts, bank, camera, computer, dash, editor, events, library, flights, homeassistant, location, media, memory, reminders, terminal, schedules, screen, shifts, spreadsheets, watches, weather
+from . import artifacts, bank, camera, computer, config, dash, editor, events, library, flights, homeassistant, location, media, memory, reminders, terminal, schedules, screen, shifts, spreadsheets, watches, weather
 from . import carpin, presence, views
 
 
@@ -271,6 +271,10 @@ TOOLS = {
                     "(installing, deleting, moving files, controlling settings, checking processes). In the desktop app it "
                     "runs in the built-in terminal, in whatever folder that is in.",
                     _schema({"command": STR, "timeout_seconds": INT}, ["command"]), True),
+    "switch_brain": (config.set_provider,
+                     "Change which model answers the user: 'local' (a free model running on this PC) or 'claude'. Only "
+                     "when the user asks, e.g. 'use the local model', 'switch back to Claude'. Applies to their next message.",
+                     _schema({"provider": {"type": "string", "enum": ["claude", "local"]}}, ["provider"]), False),
     "terminal_output": (terminal.terminal_output,
                         "Read the latest lines of the built-in terminal, including commands the user typed.",
                         _schema({"lines": INT, "shell": {"type": "string", "enum": list(terminal.SHELLS)}}), False),

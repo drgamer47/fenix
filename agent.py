@@ -8,7 +8,7 @@ from typing import Callable
 
 import anthropic
 
-from fenix_tools import attachments, carpin, computer, config, editor, memory
+from fenix_tools import attachments, carpin, computer, config, editor, llm_local, local_web, memory
 from fenix_tools.registry import TOOLS, needs_approval, run_tool, tool_definitions
 
 log = logging.getLogger("fenix")
@@ -163,6 +163,8 @@ class Fenix:
             return
         except Stopped as e:
             msg = str(e)
+        except llm_local.LocalModelError as e:
+            msg = str(e)
         except anthropic.AuthenticationError:
             msg = "No valid Claude API credentials. Run `ant auth login` or set ANTHROPIC_API_KEY."
         except anthropic.RateLimitError:
@@ -177,24 +179,29 @@ class Fenix:
         self.emit({"type": "error", "text": msg})
 
     def _run_turn(self, turn_start: int) -> None:
-        tools = tool_definitions() + SERVER_TOOLS
-        model = config.load()["model"]
+        cfg = config.load()
+        local = cfg.get("provider") == "local"
+        tools = tool_definitions() + (local_web.DEFINITIONS if local else SERVER_TOOLS)
+        model = cfg["model"]
         for step in range(MAX_STEPS + 1):
             if self._cancel.is_set():
                 raise Stopped("Stopped.")
             if step == MAX_STEPS:
                 raise Stopped(f"Stopped after {MAX_STEPS} steps so it wouldn't loop forever. Try asking more specifically.")
-            log.info("step %d: calling Claude", step + 1)
-            response = self.client.beta.messages.create(
-                model=model,
-                max_tokens=16000,
-                system=self._system,
-                tools=tools,
-                messages=self.messages,
-                output_config={"effort": "medium"},
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-            )
+            log.info("step %d: calling %s", step + 1, cfg["local_model"] if local else "Claude")
+            if local:
+                response = llm_local.create(cfg, self._system, tools, self.messages)
+            else:
+                response = self.client.beta.messages.create(
+                    model=model,
+                    max_tokens=16000,
+                    system=self._system,
+                    tools=tools,
+                    messages=self.messages,
+                    output_config={"effort": "medium"},
+                    betas=["server-side-fallback-2026-07-01"],
+                    fallbacks="default",
+                )
             log.info("step %d: stop_reason=%s", step + 1, response.stop_reason)
             if response.stop_reason == "refusal":
                 del self.messages[turn_start:]
@@ -235,6 +242,9 @@ class Fenix:
         if name in PRIVATE_TOOLS:
             self.private = True
         try:
+            if name in local_web.TOOLS and config.load().get("provider") == "local":
+                self.emit({"type": "tool", "name": name, "args": args})
+                return {"type": "tool_result", "tool_use_id": block.id, "content": local_web.TOOLS[name](**args)}
             if name not in TOOLS:
                 raise ValueError(f"Unknown tool {name}")
             if name == "home_control" and carpin.is_car_control(str(args.get("entity_id", ""))):
